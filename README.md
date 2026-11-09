@@ -8,7 +8,7 @@ biblioteca de ícones (os ícones são SVG embutidos).
 Inspirada no [Material React Table](https://www.material-react-table.com/);
 os recursos de lá serão trazidos aos poucos, escolhidos um a um.
 
-## O que já faz (v0.2.0)
+## O que já faz (v0.3.0)
 
 - **Busca global** no topo, em todas as colunas visíveis, sem diferenciar
   maiúsculas nem acentos ("sao" acha "São").
@@ -32,6 +32,10 @@ os recursos de lá serão trazidos aos poucos, escolhidos um a um.
   - **Reordenar colunas** (`enableColumnOrdering`): arrastar a alça ⋮⋮ do
     cabeçalho, ou setas ←/→ com a alça em foco; "Restaurar ordem das
     colunas" no menu Colunas.
+  - **Fixar colunas** (`enableColumnPinning`, v0.3.0): colunas presas à
+    esquerda ou à direita, que não rolam na horizontal. O usuário fixa e
+    solta pelo menu Colunas (botões ⇤ e ⇥); o padrão vem de
+    `initialState.columnPinning`.
   - **Layout salvo** (`layoutSalvo` + `onLayoutChange`): a tabela entrega
     num JSON a ordenação, a ordem, as larguras e as colunas visíveis, 3 s
     depois da última mudança, para você gravar no banco; e abre do jeito
@@ -52,18 +56,18 @@ versão quando você troca a tag no `package.json`; atualizações na tabela nã
 entram sozinhas.
 
 ```bash
-npm install github:lucianozx/tailwind-react-table#v0.2.0 @tanstack/react-table@^8.20
+npm install github:lucianozx/tailwind-react-table#v0.3.0 @tanstack/react-table@^8.20
 ```
 
 No `package.json` do projeto fica assim:
 
 ```json
 "dependencies": {
-  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.2.0"
+  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.3.0"
 }
 ```
 
-Para atualizar: troque `#v0.2.0` pela tag nova e rode `npm install`.
+Para atualizar: troque `#v0.3.0` pela tag nova e rode `npm install`.
 
 > Repositório privado: quem instala (sua máquina, o servidor de build, o CI)
 > precisa ter acesso a ele no GitHub (chave SSH ou token). Quando o
@@ -180,6 +184,8 @@ valores padrão.
 | `onSelecaoChange` | `(linhas: T[]) => void` | — | Recebe todas as linhas selecionadas a cada mudança |
 | `enableColumnResizing` | `boolean` | `false` | Redimensionar colunas arrastando a borda do cabeçalho |
 | `enableColumnOrdering` | `boolean` | `false` | Reordenar colunas arrastando a alça do cabeçalho |
+| `enableColumnPinning` | `boolean` | `false` | Fixar colunas à esquerda/direita (menu Colunas) |
+| `initialState` | `{ columnPinning?: { left?: string[]; right?: string[] } }` | — | Colunas fixas de início (formato do MRT) |
 | `layoutSalvo` | `LayoutTabela \| null` | — | JSON gravado antes: a tabela abre com esse layout |
 | `onLayoutChange` | `(layout: LayoutTabela) => void \| Promise` | — | Recebe o layout para gravar, depois da espera |
 | `atrasoLayoutMs` | `number` | `3000` | Espera sem mudanças antes do `onLayoutChange` |
@@ -214,6 +220,33 @@ const [selecionados, setSelecionados] = useState<Pedido[]>([]);
 - Sem `onLayoutChange`, a largura e a ordem escolhidas valem só enquanto a
   tela estiver aberta. Para guardá-las, veja a seção abaixo.
 
+### Colunas fixas
+
+```tsx
+<DataTable
+  columns={colunas}
+  data={dados}
+  enableColumnPinning
+  initialState={{ columnPinning: { left: ["nome"], right: ["acoes"] } }}
+/>
+```
+
+- Os ids são os das colunas (`id` ou `accessorKey`). Id que não existe é
+  ignorado; uma coluna listada nos dois lados fica só à esquerda.
+- Para impedir que uma coluna seja fixada: `enablePinning: false` nela.
+- Sem `enableColumnPinning`, o `initialState.columnPinning` é ignorado.
+- Com colunas fixas, a tabela passa a ter layout fixo (cada coluna com o
+  `size` exato), porque o deslocamento de cada coluna fixa é a soma das
+  larguras das anteriores. Coluna fixa nunca é `elastica`.
+- Com seleção de linhas, a coluna das caixas fica fixa junto com as da
+  esquerda.
+- A reordenação (arrastar ou setas) funciona dentro de cada região: fixas
+  à esquerda, centro e fixas à direita.
+- O fundo das células fixas é opaco e acompanha o mouse em cima e a
+  seleção. Um `rowClassName` que mude o fundo da linha não chega nas
+  células fixas.
+- "Restaurar colunas fixas", no menu, volta ao `initialState`.
+
 ### Layout salvo (autosave)
 
 A tabela avisa quando o usuário muda a **ordenação**, a **ordem**, a
@@ -223,6 +256,7 @@ mudança e chama `onLayoutChange` uma vez, com tudo junto:
 ```json
 {
   "versao": 1,
+  "colunasFixas": { "left": ["nome"], "right": [] },
   "ordenacao": [{ "id": "cidade", "desc": false }],
   "ordemColunas": ["cidade", "codigo", "nome"],
   "larguras": { "codigo": 90 },
@@ -232,7 +266,8 @@ mudança e chama `onLayoutChange` uma vez, com tudo junto:
 
 O JSON guarda só o que difere do padrão: ordem igual à das `columns` vira
 `[]`, e só aparecem as larguras mudadas e as colunas com visibilidade fora
-do padrão. Para abrir a tela como o usuário deixou, devolva o JSON em
+do padrão. `colunasFixas` só aparece quando difere do
+`initialState.columnPinning`. Para abrir a tela como o usuário deixou, devolva o JSON em
 `layoutSalvo`:
 
 ```tsx
@@ -309,6 +344,20 @@ npm run typecheck
 npm run build      # gera dist/ (ESM, CJS e tipos)
 npm test           # teste de fumaça sobre dist/
 ```
+
+### Página de testes
+
+```bash
+npm run demo       # abre em http://localhost:5173 (ou a próxima porta livre)
+```
+
+Uma tabela com 1.000 clientes fictícios e um painel para ligar e desligar
+cada recurso: busca, colunas, seleção, largura, ordem, colunas fixas (com
+o `initialState` editável), linha clicável, filtros, botões e totais,
+paletas de cor e o layout salvo (o "banco" é o `localStorage`, com um
+botão para reabrir a tabela como uma página nova). Ela importa de `src/`:
+salvar uma alteração no componente recarrega a página. Usa o esbuild que
+vem com o tsup e o Tailwind pela CDN, então precisa de internet.
 
 A pasta `dist/` **vai para o repositório**: a instalação pelo GitHub usa o
 código já compilado. Rode `npm run build` antes de cada commit de versão.

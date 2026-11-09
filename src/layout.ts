@@ -1,5 +1,6 @@
 import type {
   ColumnDef,
+  ColumnPinningState,
   ColumnOrderState,
   ColumnSizingState,
   RowData,
@@ -23,6 +24,11 @@ export interface LayoutTabela {
   larguras: Record<string, number>;
   /** `false` = coluna oculta. Coluna ausente segue o padrão. */
   colunasVisiveis: Record<string, boolean>;
+  /**
+   * Colunas fixas à esquerda e à direita. Só aparece quando difere do
+   * padrão (`initialState.columnPinning`); ausente = padrão.
+   */
+  colunasFixas?: { left: string[]; right: string[] };
 }
 
 /** Estado da tabela que o layout controla. */
@@ -31,6 +37,7 @@ export interface EstadoLayout {
   columnOrder: ColumnOrderState;
   columnSizing: ColumnSizingState;
   columnVisibility: VisibilityState;
+  columnPinning: ColumnPinningState;
 }
 
 /** O que cada coluna aceita, para validar o JSON salvo. */
@@ -38,6 +45,7 @@ interface InfoColuna {
   id: string;
   podeOrdenar: boolean;
   podeOcultar: boolean;
+  podeFixar: boolean;
   larguraMinima: number;
   larguraMaxima: number;
 }
@@ -78,6 +86,7 @@ export function colunasFolha<TData extends RowData, TValue>(
         id,
         podeOrdenar: def.enableSorting !== false,
         podeOcultar: def.enableHiding !== false,
+        podeFixar: def.enablePinning !== false,
         larguraMinima: minima,
         larguraMaxima: Math.max(minima, Math.min(def.maxSize ?? LARGURA_TETO, LARGURA_TETO)),
       });
@@ -106,6 +115,30 @@ export function mesclarOrdem(salva: string[], padrao: string[]): string[] {
 }
 
 /**
+ * Limpa uma fixação vinda de fora (JSON salvo ou `initialState`): só ids de
+ * colunas que existem e podem ser fixadas, sem repetir, e uma coluna em um
+ * lado só (a esquerda vence).
+ */
+export function limparFixas(bruto: unknown, colunas: InfoColuna[]): ColumnPinningState {
+  const podem = new Set(colunas.filter((c) => c.podeFixar).map((c) => c.id));
+  const usados = new Set<string>();
+  const lado = (lista: unknown): string[] => {
+    if (!Array.isArray(lista)) return [];
+    const saida: string[] = [];
+    for (const id of lista) {
+      if (typeof id !== "string" || !podem.has(id) || usados.has(id)) continue;
+      usados.add(id);
+      saida.push(id);
+    }
+    return saida;
+  };
+  if (!ehObjeto(bruto)) return { left: [], right: [] };
+  const left = lado(bruto.left);
+  const right = lado(bruto.right);
+  return { left, right };
+}
+
+/**
  * Valida o JSON salvo (vem do banco: pode estar velho, incompleto ou
  * adulterado) e devolve o estado da tabela. Nunca lança erro: o que não for
  * válido fica com o padrão. Só usa o que a tabela permite mudar — com o menu
@@ -116,7 +149,7 @@ export function estadoDoLayout(
   bruto: unknown,
   colunas: InfoColuna[],
   padrao: EstadoLayout,
-  permitido: { ocultar: boolean; reordenar: boolean; redimensionar: boolean },
+  permitido: { ocultar: boolean; reordenar: boolean; redimensionar: boolean; fixar: boolean },
 ): EstadoLayout {
   if (!ehObjeto(bruto)) return padrao;
   const porId = new Map(colunas.map((c) => [c.id, c]));
@@ -164,7 +197,12 @@ export function estadoDoLayout(
     }
   }
 
-  return { sorting, columnOrder, columnSizing, columnVisibility };
+  let columnPinning = padrao.columnPinning;
+  if (permitido.fixar && ehObjeto(bruto.colunasFixas)) {
+    columnPinning = limparFixas(bruto.colunasFixas, colunas);
+  }
+
+  return { sorting, columnOrder, columnSizing, columnVisibility, columnPinning };
 }
 
 /** O padrão contra o qual o layout é normalizado. */
@@ -173,6 +211,8 @@ export interface PadraoLayout {
   ids: string[];
   /** `initialColumnVisibility`. */
   visibilidade: VisibilityState;
+  /** `initialState.columnPinning`, já limpo. */
+  fixas: ColumnPinningState;
 }
 
 /**
@@ -200,13 +240,17 @@ export function layoutDoEstado(e: EstadoLayout, padrao: PadraoLayout): LayoutTab
   const ordemPadrao = padrao.ids.slice(0, ordem.length);
   const ehPadrao = ordem.every((id, i) => id === ordemPadrao[i]);
 
-  return {
+  const layout: LayoutTabela = {
     versao: 1,
     ordenacao: e.sorting.map(({ id, desc }) => ({ id, desc })),
     ordemColunas: ehPadrao ? [] : ordem,
     larguras,
     colunasVisiveis,
   };
+  const fixas = { left: [...(e.columnPinning.left ?? [])], right: [...(e.columnPinning.right ?? [])] };
+  const fixasPadrao = { left: padrao.fixas.left ?? [], right: padrao.fixas.right ?? [] };
+  if (serializar(fixas) !== serializar(fixasPadrao)) layout.colunasFixas = fixas;
+  return layout;
 }
 
 /** JSON.stringify que não lança (objeto circular, BigInt…). */

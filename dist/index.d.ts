@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { RowData, ColumnDef, SortingState, VisibilityState } from '@tanstack/react-table';
+import { RowData, ColumnDef, SortingState, VisibilityState, ColumnPinningState } from '@tanstack/react-table';
 
 /**
  * Cores da tabela. Cada uma aceita qualquer valor de cor do CSS: hex
@@ -41,6 +41,14 @@ interface LayoutTabela {
     larguras: Record<string, number>;
     /** `false` = coluna oculta. Coluna ausente segue o padrão. */
     colunasVisiveis: Record<string, boolean>;
+    /**
+     * Colunas fixas à esquerda e à direita. Só aparece quando difere do
+     * padrão (`initialState.columnPinning`); ausente = padrão.
+     */
+    colunasFixas?: {
+        left: string[];
+        right: string[];
+    };
 }
 
 declare module "@tanstack/react-table" {
@@ -139,7 +147,21 @@ interface DataTableProps<TData extends RowData, TValue> {
     onLayoutChange?: (layout: LayoutTabela) => void | Promise<unknown>;
     /** Espera, em ms, sem mudanças antes de chamar `onLayoutChange`. Padrão: 3000. */
     atrasoLayoutMs?: number;
+    /**
+     * Fixar colunas à esquerda ou à direita: elas não rolam na horizontal. O
+     * usuário fixa e solta pelo menu Colunas. Para impedir uma coluna, use
+     * `enablePinning: false` nela. Padrão: `false`.
+     */
+    enableColumnPinning?: boolean;
+    /**
+     * Estado inicial, no formato do Material React Table. Por enquanto:
+     * `columnPinning: { left: ["nome"], right: ["acoes"] }` (vale com
+     * `enableColumnPinning`; ids de colunas que não existem são ignorados).
+     */
+    initialState?: {
+        columnPinning?: ColumnPinningState;
+    };
 }
-declare function DataTable<TData extends RowData, TValue>({ columns, data, getRowId, onRowClick, rowClassName, initialSorting, initialColumnVisibility, initialPageSize, pageSizeOptions, enableGlobalFilter, enableColumnVisibility, searchPlaceholder, emptyMessage, toolbarActions, filtros, rodapeTotais, cores, className, enableRowSelection, onSelecaoChange, enableColumnResizing, enableColumnOrdering, layoutSalvo, onLayoutChange, atrasoLayoutMs, }: DataTableProps<TData, TValue>): React.JSX.Element;
+declare function DataTable<TData extends RowData, TValue>({ columns, data, getRowId, onRowClick, rowClassName, initialSorting, initialColumnVisibility, initialPageSize, pageSizeOptions, enableGlobalFilter, enableColumnVisibility, searchPlaceholder, emptyMessage, toolbarActions, filtros, rodapeTotais, cores, className, enableRowSelection, onSelecaoChange, enableColumnResizing, enableColumnOrdering, layoutSalvo, onLayoutChange, atrasoLayoutMs, enableColumnPinning, initialState, }: DataTableProps<TData, TValue>): React.JSX.Element;
 
 export { CORES_PADRAO, type CoresTabela, DataTable, type DataTableProps, type LayoutTabela };

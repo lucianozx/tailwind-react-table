@@ -59,6 +59,9 @@ src/
   DataTable.tsx  o componente (barra, tabela, paginação, MenuColunas, BotaoPagina)
   cores.ts       CoresTabela, CORES_PADRAO, variaveisDeCor() → variáveis --trt-*
   icones.tsx     ícones SVG (traçado do Lucide)
+  layout.ts      LayoutTabela: validar o JSON salvo e montar o JSON a gravar
+  useLayoutSalvo.ts  autosave com debounce
+demo/            página de testes (npm run demo): 1.000 linhas, painel com todos os recursos
 test/
   render.test.mjs  teste de fumaça (node:test + renderToStaticMarkup) sobre a dist/
   demo-html.mjs    gera um HTML estático para conferir o visual
@@ -90,6 +93,21 @@ Pontos do código que não são óbvios:
   O `layoutSalvo` é lido na montagem e, se chegar depois, aplicado uma
   única vez e só se o usuário não mexeu: não troque por "aplicar sempre
   que a prop mudar", porque o eco do servidor desfaria mudanças recentes.
+- **Colunas fixas** usam `position: sticky` com `left = column.getStart("left")`
+  (+ largura da coluna das caixas) e `right = column.getAfter("right")`.
+  Isso só bate com a tela se as larguras forem exatas: com fixas, a
+  tabela entra em layout fixo (`larguraExata`) e coluna fixa não é
+  elástica. A coluna de sobra fica **antes** das fixas à direita
+  (`comPreenchimento`). Células fixas têm fundo opaco (`fundoFixo`, com
+  `color-mix`) e `z-[2]`; a alça de largura tem `z-[1]` para não passar
+  por cima das fixas ao rolar. A ordem na tela é esquerda → centro →
+  direita (`ordemVisivel`), e reordenar só vale dentro da mesma região:
+  dentro das fixas, a ordem é a da lista `columnPinning[lado]`, não o
+  `columnOrder`.
+- **Página de testes** (`demo/`): importa de `src/`, roda com o esbuild que
+  vem com o tsup (`demo/servidor.mjs`, só em 127.0.0.1) e usa o Tailwind
+  pela CDN, para não acrescentar dependência. Recurso novo entra também
+  no painel dela.
 - **Alça de reordenar é `<span role="button">`**, não `<button>`: o
   Firefox não inicia arrasto a partir de `<button>`.
 - **Busca global sem acento e sem caixa** (`normalizar`). O
@@ -153,6 +171,7 @@ npm run typecheck
 npm run build                                  # gera dist/ (ESM, CJS e tipos)
 npm test                                       # fumaça sobre a dist/
 node test/demo-html.mjs <css-do-tailwind> saida.html   # página para ver o visual
+npm run demo                                   # página de testes interativa (1.000 linhas)
 ```
 
 Para conferir o visual num projeto de verdade sem criar tag, o
@@ -219,7 +238,9 @@ terrasislabs e confira as listas de Clientes, de Pedidos e da Bancada.
 
 O que já existe e equivale ao MRT: busca global, ordenação com
 multi-ordenação, paginação, mostrar e ocultar colunas, linha clicável,
-barra com filtros e botões extras, e linha de totais. Na v0.2.0 entraram
+barra com filtros e botões extras, e linha de totais. Na v0.3.0 entrou o
+item 12 (`enableColumnPinning` + `initialState.columnPinning`, nomes do
+MRT a pedido do dono). Na v0.2.0 entraram
 os itens 4 (seleção de linhas: `enableRowSelection` + `onSelecaoChange`),
 11 (`enableColumnResizing`) e 17 (`enableColumnOrdering`, com
 drag-and-drop nativo e setas do teclado). Os nomes dessas props seguem o
@@ -256,7 +277,7 @@ dono: proponha, não implemente por conta própria.
     ordenação, ocultar e fixar a coluna.
 11. ~~**Redimensionar colunas**~~ (feito na v0.2.0) arrastando a borda do cabeçalho
     (`enableColumnResizing`; o TanStack tem o `columnSizing`).
-12. **Fixar colunas** à esquerda ou à direita (`enableColumnPinning`), com
+12. ~~**Fixar colunas**~~ (feito na v0.3.0) à esquerda ou à direita (`enableColumnPinning`), com
     `position: sticky`.
 13. **Linhas expansíveis / painel de detalhe** (`renderDetailPanel`):
     clicar na seta abre um conteúdo livre abaixo da linha.

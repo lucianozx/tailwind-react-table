@@ -172,3 +172,73 @@ test("layoutSalvo não reordena nem oculta quando o recurso está desligado", ()
   assert.match(html, /<th[^>]*>.*A.*B.*C.*D/s);
   assert.match(html, />a1</);
 });
+
+// ── enableColumnPinning + initialState.columnPinning ──
+const ordemTh = (html) =>
+  [...html.matchAll(/<th[^>]*>(?:<div[^>]*>)?(?:<span[^>]*>.*?<\/span>)?<button[^>]*>([A-D])/g)].map((m) => m[1]).join(",");
+
+test("initialState.columnPinning: fixas à esquerda e à direita, id inexistente ignorado", () => {
+  const html = renderToStaticMarkup(
+    createElement(DataTable, {
+      columns: colunas4,
+      data: linha4,
+      enableColumnPinning: true,
+      initialState: { columnPinning: { left: ["teste", "b"], right: ["c"] } },
+    }),
+  );
+  assert.equal(ordemTh(html), "B,A,D,C");
+  assert.match(html, /style="width:150px;position:sticky;left:0"/);
+  assert.match(html, /style="width:150px;position:sticky;right:0"/);
+  // a coluna de sobra fica antes das fixas à direita
+  assert.match(html, /D<svg[\s\S]*?<\/th><th aria-hidden="true"[^>]*><\/th><th[^>]*right:0"/);
+  assert.match(html, /<td style="position:sticky;left:0"[^>]*>b1<\/td><td[^>]*>a1/);
+});
+
+test("initialState.columnPinning é ignorado sem enableColumnPinning", () => {
+  const html = renderToStaticMarkup(
+    createElement(DataTable, {
+      columns: colunas4,
+      data: linha4,
+      initialState: { columnPinning: { left: ["b"], right: ["c"] } },
+    }),
+  );
+  assert.equal(ordemTh(html), "A,B,C,D");
+  assert.doesNotMatch(html, /sticky/);
+});
+
+test("coluna com enablePinning: false não é fixada", () => {
+  const cols = colunas4.map((c) => (c.accessorKey === "b" ? { ...c, enablePinning: false } : c));
+  const html = renderToStaticMarkup(
+    createElement(DataTable, {
+      columns: cols,
+      data: linha4,
+      enableColumnPinning: true,
+      initialState: { columnPinning: { left: ["b", "d"] } },
+    }),
+  );
+  assert.equal(ordemTh(html), "D,A,B,C");
+});
+
+test("seleção + fixas à esquerda: a coluna das caixas também fica fixa e as fixas começam depois dela", () => {
+  const html = renderToStaticMarkup(
+    createElement(DataTable, {
+      columns: colunas4,
+      data: linha4,
+      enableRowSelection: true,
+      enableColumnPinning: true,
+      initialState: { columnPinning: { left: ["a", "b"] } },
+    }),
+  );
+  assert.match(html, /<th scope="col" rowSpan="1" style="width:44px;position:sticky;left:0"/);
+  assert.match(html, /left:44px/);
+  assert.match(html, /left:194px/);
+});
+
+test("layoutSalvo.colunasFixas substitui o initialState e é validado", () => {
+  const html = renderLayout(
+    { colunasFixas: { left: ["sumiu", "d", "d"], right: ["d", "a", 7] } },
+    { enableColumnPinning: true, initialState: { columnPinning: { left: ["b"] } } },
+  );
+  assert.equal(ordemDoCabecalho(html), "d,b,c,a");
+  assert.match(html, /right:0"/);
+});

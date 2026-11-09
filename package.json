@@ -1,6 +1,6 @@
 {
   "name": "tailwind-react-table",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Tabela de dados para React feita só com Tailwind CSS sobre @tanstack/react-table: busca global, ordenação, paginação e menu de colunas.",
   "license": "UNLICENSED",
   "private": true,
@@ -22,8 +22,9 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsup",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.mjs"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p demo",
+    "test": "node --test test/*.test.mjs",
+    "demo": "node demo/servidor.mjs"
   },
   "peerDependencies": {
     "@tanstack/react-table": "^8.20.0",

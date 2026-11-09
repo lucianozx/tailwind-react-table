@@ -103,3 +103,19 @@ export const IconeArrastar = (p: PropsIcone) => (
     <circle cx="15" cy="19" r="1" />
   </Icone>
 );
+
+export const IconeFixarEsquerda = (p: PropsIcone) => (
+  <Icone {...p}>
+    <path d="M3 19V5" />
+    <path d="m13 6-6 6 6 6" />
+    <path d="M7 12h14" />
+  </Icone>
+);
+
+export const IconeFixarDireita = (p: PropsIcone) => (
+  <Icone {...p}>
+    <path d="M17 12H3" />
+    <path d="m11 18 6-6-6-6" />
+    <path d="M21 5v14" />
+  </Icone>
+);

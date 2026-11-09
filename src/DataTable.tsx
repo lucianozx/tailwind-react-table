@@ -9,6 +9,7 @@ import {
   type Column,
   type ColumnDef,
   type ColumnOrderState,
+  type ColumnPinningState,
   type ColumnSizingState,
   type Row,
   type RowData,
@@ -23,6 +24,8 @@ import {
   IconeBusca,
   IconeColunas,
   IconeFechar,
+  IconeFixarDireita,
+  IconeFixarEsquerda,
   IconePrimeira,
   IconeProxima,
   IconeSetaBaixo,
@@ -31,7 +34,7 @@ import {
   IconeUltima,
 } from "./icones";
 import { variaveisDeCor, type CoresTabela } from "./cores";
-import { colunasFolha, estadoDoLayout, type LayoutTabela } from "./layout";
+import { colunasFolha, estadoDoLayout, limparFixas, type LayoutTabela } from "./layout";
 import { useLayoutSalvo } from "./useLayoutSalvo";
 
 /*
@@ -47,7 +50,8 @@ import { useLayoutSalvo } from "./useLayoutSalvo";
  *   - menu de mostrar/ocultar colunas;
  *   - opcionais (desligados por padrão): seleção de linhas com caixas de
  *     marcação, redimensionar colunas arrastando a borda do cabeçalho e
- *     reordenar colunas arrastando a alça (drag-and-drop nativo do HTML).
+ *     reordenar colunas arrastando a alça (drag-and-drop nativo do HTML),
+ *     fixar colunas à esquerda/direita (position: sticky) e salvar o layout.
  *
  * Tudo client-side: a página busca as linhas no servidor e entrega prontas.
  */
@@ -130,6 +134,18 @@ const ALINHAMENTO = {
   center: "text-center",
   right: "text-right",
 } as const;
+
+/** Borda e sombra na beirada das colunas fixas (separa do que rola por baixo). */
+const SOMBRA_FIXA_ESQUERDA =
+  "shadow-[inset_-1px_0_0_var(--trt-borda),6px_0_8px_-6px_color-mix(in_oklab,var(--trt-texto)_30%,transparent)]";
+const SOMBRA_FIXA_DIREITA =
+  "shadow-[inset_1px_0_0_var(--trt-borda),-6px_0_8px_-6px_color-mix(in_oklab,var(--trt-texto)_30%,transparent)]";
+/** Fundos opacos das células fixas (equivalentes às cores com transparência da linha). */
+const FUNDO_FIXO_SELECIONADO = "bg-[color-mix(in_oklab,var(--trt-primaria)_10%,var(--trt-fundo))]";
+const FUNDO_FIXO_HOVER =
+  "group-hover/linha:bg-[color-mix(in_oklab,var(--trt-fundo-cabecalho)_60%,var(--trt-fundo))]";
+const FUNDO_FIXO_HOVER_CLICAVEL =
+  "group-hover/linha:bg-(--trt-fundo-cabecalho) group-focus/linha:bg-(--trt-fundo-cabecalho)";
 
 /** Largura da coluna das caixas de marcação (seleção de linhas). */
 const LARGURA_SELECAO = 44;
@@ -222,6 +238,18 @@ export interface DataTableProps<TData extends RowData, TValue> {
   onLayoutChange?: (layout: LayoutTabela) => void | Promise<unknown>;
   /** Espera, em ms, sem mudanças antes de chamar `onLayoutChange`. Padrão: 3000. */
   atrasoLayoutMs?: number;
+  /**
+   * Fixar colunas à esquerda ou à direita: elas não rolam na horizontal. O
+   * usuário fixa e solta pelo menu Colunas. Para impedir uma coluna, use
+   * `enablePinning: false` nela. Padrão: `false`.
+   */
+  enableColumnPinning?: boolean;
+  /**
+   * Estado inicial, no formato do Material React Table. Por enquanto:
+   * `columnPinning: { left: ["nome"], right: ["acoes"] }` (vale com
+   * `enableColumnPinning`; ids de colunas que não existem são ignorados).
+   */
+  initialState?: { columnPinning?: ColumnPinningState };
 }
 
 /** Caixa de marcação com suporte ao estado "parcial" (indeterminate). */
@@ -269,10 +297,15 @@ export function DataTable<TData extends RowData, TValue>({
   layoutSalvo,
   onLayoutChange,
   atrasoLayoutMs = 3000,
+  enableColumnPinning = false,
+  initialState,
 }: DataTableProps<TData, TValue>) {
   // Valida o JSON salvo contra as colunas atuais (coluna removida é
   // ignorada; coluna nova fica com o padrão).
   const infoColunas = colunasFolha(columns, LARGURA_MINIMA_COLUNA);
+  const fixasPadrao: ColumnPinningState = enableColumnPinning
+    ? limparFixas(initialState?.columnPinning, infoColunas)
+    : { left: [], right: [] };
   const calcularLayout = (bruto: unknown) =>
     estadoDoLayout(
       bruto,
@@ -282,11 +315,13 @@ export function DataTable<TData extends RowData, TValue>({
         columnOrder: [],
         columnSizing: {},
         columnVisibility: initialColumnVisibility,
+        columnPinning: fixasPadrao,
       },
       {
         ocultar: enableColumnVisibility,
         reordenar: enableColumnOrdering,
         redimensionar: enableColumnResizing,
+        fixar: enableColumnPinning,
       },
     );
   const [estadoInicial] = React.useState(() => calcularLayout(layoutSalvo));
@@ -307,10 +342,14 @@ export function DataTable<TData extends RowData, TValue>({
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>(
     estadoInicial.columnVisibility,
   );
+  const [columnPinning, setColumnPinning] = React.useState<ColumnPinningState>(
+    estadoInicial.columnPinning,
+  );
 
   useLayoutSalvo({
-    estado: { sorting, columnOrder, columnSizing, columnVisibility },
+    estado: { sorting, columnOrder, columnSizing, columnVisibility, columnPinning },
     aplicarEstado: (e) => {
+      setColumnPinning(e.columnPinning);
       setSorting(e.sorting);
       setColumnOrder(e.columnOrder);
       setColumnSizing(e.columnSizing);
@@ -318,7 +357,11 @@ export function DataTable<TData extends RowData, TValue>({
     },
     layoutSalvo,
     calcular: calcularLayout,
-    padrao: { ids: infoColunas.map((c) => c.id), visibilidade: initialColumnVisibility },
+    padrao: {
+      ids: infoColunas.map((c) => c.id),
+      visibilidade: initialColumnVisibility,
+      fixas: fixasPadrao,
+    },
     onLayoutChange,
     atrasoMs: atrasoLayoutMs,
   });
@@ -342,6 +385,7 @@ export function DataTable<TData extends RowData, TValue>({
       rowSelection,
       columnSizing,
       columnOrder,
+      columnPinning,
     },
     getRowId: getRowId ? (row) => getRowId(row) : undefined,
     globalFilterFn: filtroGlobal,
@@ -367,6 +411,8 @@ export function DataTable<TData extends RowData, TValue>({
     },
     onColumnSizingChange: setColumnSizing,
     onColumnOrderChange: setColumnOrder,
+    onColumnPinningChange: setColumnPinning,
+    enableColumnPinning,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -398,8 +444,14 @@ export function DataTable<TData extends RowData, TValue>({
 
   /** Move a coluna e devolve o foco à alça dela (o React move o nó no DOM). */
   function moverColuna(origem: string, destino: string, focar = false): void {
-    const ordemAtual = table.getAllLeafColumns().map((c) => c.id);
-    table.setColumnOrder(moverNaOrdem(ordemAtual, origem, destino));
+    // Coluna fixa: a ordem dela é a da lista de fixas daquele lado.
+    const lado = table.getColumn(origem)?.getIsPinned();
+    if (lado) {
+      table.setColumnPinning((p) => ({ ...p, [lado]: moverNaOrdem(p[lado] ?? [], origem, destino) }));
+    } else {
+      const ordemAtual = table.getAllLeafColumns().map((c) => c.id);
+      table.setColumnOrder(moverNaOrdem(ordemAtual, origem, destino));
+    }
     if (focar) {
       requestAnimationFrame(() => {
         raizRef.current
@@ -415,24 +467,85 @@ export function DataTable<TData extends RowData, TValue>({
   const ultima = Math.min((pagination.pageIndex + 1) * pagination.pageSize, totalFiltrado);
   const temSelecao = enableRowSelection !== false;
   const qtdSelecionadas = temSelecao ? table.getSelectedRowModel().rows.length : 0;
+  const fixasEsquerda = enableColumnPinning ? table.getLeftVisibleLeafColumns() : [];
+  const fixasDireita = enableColumnPinning ? table.getRightVisibleLeafColumns() : [];
+  const temFixas = fixasEsquerda.length > 0 || fixasDireita.length > 0;
+  // Coluna fixa nunca é elástica: o `sticky` precisa da largura exata dela.
+  const ehElastica = (c: Column<TData, unknown>) =>
+    !!c.columnDef.meta?.elastica && !(enableColumnPinning && c.getIsPinned());
   // Com coluna elástica: layout fixo (larguras exatas) e largura mínima da
   // tabela = soma dos `size` — abaixo disso, rola na horizontal.
-  const temElastica = table.getVisibleLeafColumns().some((c) => c.columnDef.meta?.elastica);
-  // Redimensionando sem coluna elástica, uma coluna vazia no fim fica com a
-  // sobra. Sem ela, o layout fixo repartiria a sobra entre todas as colunas e
-  // a borda não acompanharia o mouse.
-  const temPreenchimento = enableColumnResizing && !temElastica;
+  const temElastica = table.getVisibleLeafColumns().some(ehElastica);
+  // Larguras exatas (getSize) quando redimensiona ou fixa colunas: o
+  // deslocamento do `sticky` é a soma das larguras das fixas anteriores.
+  const larguraExata = enableColumnResizing || temFixas;
+  // Sem coluna elástica, uma coluna vazia fica com a sobra (antes das fixas à
+  // direita, para elas ficarem encostadas na borda). Sem ela, o layout fixo
+  // repartiria a sobra entre todas as colunas.
+  const temPreenchimento = larguraExata && !temElastica;
   const larguraDaColuna = (c: Column<TData, unknown>) =>
-    enableColumnResizing ? c.getSize() : (c.columnDef.size ?? 150);
+    larguraExata ? c.getSize() : (c.columnDef.size ?? 150);
   const larguraMinima =
-    temElastica || enableColumnResizing
+    temElastica || larguraExata
       ? table.getVisibleLeafColumns().reduce((soma, c) => soma + larguraDaColuna(c), 0) +
         (temSelecao ? LARGURA_SELECAO : 0)
       : undefined;
   const colunasVisiveis =
     table.getVisibleLeafColumns().length + (temSelecao ? 1 : 0) + (temPreenchimento ? 1 : 0);
   const multiOrdenacao = sorting.length > 1;
-  const ordemVisivel = table.getVisibleLeafColumns().map((c) => c.id);
+  // Ordem na tela: fixas à esquerda, centro, fixas à direita.
+  const ordemVisivel = [
+    ...table.getLeftVisibleLeafColumns(),
+    ...table.getCenterVisibleLeafColumns(),
+    ...table.getRightVisibleLeafColumns(),
+  ].map((c) => c.id);
+  const ladoDe = (id: string) =>
+    (enableColumnPinning ? table.getColumn(id)?.getIsPinned() : false) || "centro";
+  const ultimaEsquerda = fixasEsquerda[fixasEsquerda.length - 1]?.id;
+  const primeiraDireita = fixasDireita[0]?.id;
+  // A coluna das caixas acompanha as fixas à esquerda (senão ficaria por baixo delas).
+  const selecaoFixa = temSelecao && fixasEsquerda.length > 0;
+
+  /** Posição `sticky` e borda/sombra da coluna fixa (ou nada, se não for fixa). */
+  function fixacao(column: Column<TData, unknown>): { style: React.CSSProperties; classe: string } {
+    const lado = enableColumnPinning ? column.getIsPinned() : false;
+    if (lado === "left") {
+      return {
+        style: { position: "sticky", left: column.getStart("left") + (temSelecao ? LARGURA_SELECAO : 0) },
+        classe: `z-[2] ${column.id === ultimaEsquerda ? SOMBRA_FIXA_ESQUERDA : ""}`,
+      };
+    }
+    if (lado === "right") {
+      return {
+        style: { position: "sticky", right: column.getAfter("right") },
+        classe: `z-[2] ${column.id === primeiraDireita ? SOMBRA_FIXA_DIREITA : ""}`,
+      };
+    }
+    return { style: {}, classe: "" };
+  }
+
+  /**
+   * Fundo das células fixas: precisa ser opaco (o conteúdo rola por baixo),
+   * então as cores da linha (seleção, mouse em cima) são misturadas com o
+   * fundo em vez de usar transparência.
+   */
+  function fundoFixo(selecionada: boolean): string {
+    const base = selecionada && temSelecao ? FUNDO_FIXO_SELECIONADO : "bg-(--trt-fundo)";
+    const hover = onRowClick ? FUNDO_FIXO_HOVER_CLICAVEL : FUNDO_FIXO_HOVER;
+    return `${base} ${hover}`;
+  }
+
+  /** Coloca a coluna de sobra antes das fixas à direita. */
+  function comPreenchimento(
+    itens: React.ReactNode[],
+    colunasDaLinha: Column<TData, unknown>[],
+    extra: React.ReactNode,
+  ): React.ReactNode[] {
+    if (!extra) return itens;
+    const i = colunasDaLinha.findIndex((c) => enableColumnPinning && c.getIsPinned() === "right");
+    const posicao = i < 0 ? itens.length : i;
+    return [...itens.slice(0, posicao), extra, ...itens.slice(posicao)];
+  }
   const qtdGruposCabecalho = table.getHeaderGroups().length;
 
   return (
@@ -442,7 +555,7 @@ export function DataTable<TData extends RowData, TValue>({
       className={`overflow-hidden rounded-2xl border border-(--trt-borda) bg-(--trt-fundo) text-(--trt-texto) shadow-sm ${className}`}
     >
       {/* ── Barra superior: busca global + menu de colunas ── */}
-      {(enableGlobalFilter || enableColumnVisibility || toolbarActions || filtros) && (
+      {(enableGlobalFilter || enableColumnVisibility || enableColumnPinning || toolbarActions || filtros) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-(--trt-borda) px-4 py-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {enableGlobalFilter ? (
@@ -476,12 +589,20 @@ export function DataTable<TData extends RowData, TValue>({
 
           <div className="flex items-center gap-2">
             {toolbarActions}
-            {enableColumnVisibility && (
+            {(enableColumnVisibility || enableColumnPinning) && (
               <MenuColunas
                 table={table}
+                ocultar={enableColumnVisibility}
+                fixar={enableColumnPinning}
                 onRestaurarOrdem={
                   enableColumnOrdering && columnOrder.length > 0
                     ? () => table.resetColumnOrder(true)
+                    : undefined
+                }
+                onRestaurarFixas={
+                  enableColumnPinning &&
+                  JSON.stringify(columnPinning) !== JSON.stringify(fixasPadrao)
+                    ? () => table.setColumnPinning(fixasPadrao)
                     : undefined
                 }
               />
@@ -493,7 +614,7 @@ export function DataTable<TData extends RowData, TValue>({
       {/* ── Tabela ── */}
       <div className="overflow-x-auto">
         <table
-          className={`w-full border-collapse text-sm ${temElastica || enableColumnResizing ? "table-fixed" : ""} ${
+          className={`w-full border-collapse text-sm ${temElastica || larguraExata ? "table-fixed" : ""} ${
             table.getState().columnSizingInfo.isResizingColumn ? "cursor-col-resize select-none" : ""
           }`}
           style={larguraMinima ? { minWidth: larguraMinima } : undefined}
@@ -505,8 +626,8 @@ export function DataTable<TData extends RowData, TValue>({
                   <th
                     scope="col"
                     rowSpan={qtdGruposCabecalho}
-                    style={{ width: LARGURA_SELECAO }}
-                    className="px-3 py-2.5 text-center"
+                    style={{ width: LARGURA_SELECAO, ...(selecaoFixa ? { position: "sticky", left: 0 } : {}) }}
+                    className={`px-3 py-2.5 text-center ${selecaoFixa ? "z-[2] bg-(--trt-fundo-cabecalho)" : ""}`}
                   >
                     {/* Marca/desmarca só as linhas visíveis: as da página atual, já filtradas. */}
                     <CaixaMarcacao
@@ -519,15 +640,16 @@ export function DataTable<TData extends RowData, TValue>({
                     />
                   </th>
                 )}
-                {headerGroup.headers.map((header) => {
+                {comPreenchimento(headerGroup.headers.map((header) => {
                   const { column } = header;
                   const align = column.columnDef.meta?.align ?? "left";
                   const ordenacao = column.getIsSorted();
-                  const elastica = column.columnDef.meta?.elastica;
+                  const elastica = ehElastica(column);
+                  const fixa = fixacao(column);
                   // A elástica fica sem largura: o layout fixo dá a ela a sobra.
                   const largura = elastica
                     ? undefined
-                    : enableColumnResizing
+                    : larguraExata
                       ? header.getSize()
                       : column.columnDef.size;
                   const rotulo = rotuloDaColuna(column);
@@ -580,7 +702,11 @@ export function DataTable<TData extends RowData, TValue>({
                       key={header.id}
                       scope="col"
                       colSpan={header.colSpan > 1 ? header.colSpan : undefined}
-                      style={largura ? { width: largura } : undefined}
+                      style={
+                        largura || fixa.classe
+                          ? { ...(largura ? { width: largura } : {}), ...fixa.style }
+                          : undefined
+                      }
                       aria-sort={
                         ordenacao === "asc"
                           ? "ascending"
@@ -592,6 +718,8 @@ export function DataTable<TData extends RowData, TValue>({
                         podeMover
                           ? (e) => {
                               if (!arrastando || arrastando === column.id) return;
+                              // Só reordena dentro da mesma região (fixas à esquerda, centro, fixas à direita).
+                              if (ladoDe(arrastando) !== ladoDe(column.id)) return;
                               e.preventDefault();
                               e.dataTransfer.dropEffect = "move";
                               if (alvoSoltura !== column.id) setAlvoSoltura(column.id);
@@ -602,7 +730,11 @@ export function DataTable<TData extends RowData, TValue>({
                         podeMover
                           ? (e) => {
                               e.preventDefault();
-                              if (arrastando && arrastando !== column.id) {
+                              if (
+                                arrastando &&
+                                arrastando !== column.id &&
+                                ladoDe(arrastando) === ladoDe(column.id)
+                              ) {
                                 moverColuna(arrastando, column.id);
                               }
                               setArrastando(null);
@@ -614,7 +746,7 @@ export function DataTable<TData extends RowData, TValue>({
                         podeRedimensionar ? "relative" : ""
                       } ${enableColumnResizing ? "overflow-hidden" : ""} ${
                         arrastando === column.id ? "opacity-50" : ""
-                      } ${indicadorSoltura}`}
+                      } ${fixa.classe ? `${fixa.classe} bg-(--trt-fundo-cabecalho)` : ""} ${indicadorSoltura}`}
                     >
                       {podeMover ? (
                         <div
@@ -653,7 +785,7 @@ export function DataTable<TData extends RowData, TValue>({
                                   : e.key === "ArrowRight"
                                     ? ordemVisivel[i + 1]
                                     : undefined;
-                              if (vizinho) {
+                              if (vizinho && ladoDe(vizinho) === ladoDe(column.id)) {
                                 e.preventDefault();
                                 moverColuna(column.id, vizinho, true);
                               }
@@ -694,7 +826,7 @@ export function DataTable<TData extends RowData, TValue>({
                             const nova = Math.min(maximo, Math.max(minimo, column.getSize() + delta));
                             table.setColumnSizing((s) => ({ ...s, [column.id]: nova }));
                           }}
-                          className="group/alca absolute top-0 right-0 z-10 flex h-full w-2.5 cursor-col-resize touch-none justify-end select-none focus:outline-none"
+                          className="group/alca absolute top-0 right-0 z-[1] flex h-full w-2.5 cursor-col-resize touch-none justify-end select-none focus:outline-none"
                         >
                           <span
                             className={`h-full w-0.5 transition-colors group-hover/alca:bg-(--trt-primaria) group-focus-visible/alca:bg-(--trt-primaria) ${
@@ -705,10 +837,9 @@ export function DataTable<TData extends RowData, TValue>({
                       )}
                     </th>
                   );
-                })}
-                {temPreenchimento && indiceGrupo === 0 && (
-                  <th aria-hidden="true" rowSpan={qtdGruposCabecalho} className="p-0" />
-                )}
+                }), headerGroup.headers.map((h) => h.column), temPreenchimento && indiceGrupo === 0 ? (
+                  <th key="trt-preenchimento" aria-hidden="true" rowSpan={qtdGruposCabecalho} className="p-0" />
+                ) : null)}
               </tr>
             ))}
           </thead>
@@ -742,7 +873,7 @@ export function DataTable<TData extends RowData, TValue>({
                   }
                   tabIndex={onRowClick ? 0 : undefined}
                   aria-selected={temSelecao ? row.getIsSelected() : undefined}
-                  className={`border-t border-(--trt-borda) transition-colors ${
+                  className={`group/linha border-t border-(--trt-borda) transition-colors ${
                     temSelecao && row.getIsSelected() ? "bg-(--trt-primaria)/10" : ""
                   } ${
                     onRowClick
@@ -752,7 +883,8 @@ export function DataTable<TData extends RowData, TValue>({
                 >
                   {temSelecao && (
                     <td
-                      className="px-3 py-2.5 text-center"
+                      style={selecaoFixa ? { position: "sticky", left: 0 } : undefined}
+                      className={`px-3 py-2.5 text-center ${selecaoFixa ? `z-[2] ${fundoFixo(row.getIsSelected())}` : ""}`}
                       // A célula da caixa não dispara o onRowClick: clicar nela
                       // (ou teclar Espaço na caixa) só marca/desmarca a linha.
                       onClick={(e) => {
@@ -769,12 +901,14 @@ export function DataTable<TData extends RowData, TValue>({
                       />
                     </td>
                   )}
-                  {row.getVisibleCells().map((cell) => {
+                  {comPreenchimento(row.getVisibleCells().map((cell) => {
                     const meta = cell.column.columnDef.meta;
                     const valor = cell.getValue();
+                    const fixa = fixacao(cell.column);
                     return (
                       <td
                         key={cell.id}
+                        style={fixa.classe ? fixa.style : undefined}
                         // `max-w-0` é o truque que faz `truncate` valer numa
                         // tabela: sem ele a célula cresce até caber o conteúdo
                         // (é o que a `table-layout: auto` faz), e um nome
@@ -783,7 +917,9 @@ export function DataTable<TData extends RowData, TValue>({
                         // e o que sobra vira reticências.
                         className={`max-w-0 px-4 py-2.5 ${
                           meta?.wrap ? "" : "truncate whitespace-nowrap"
-                        } ${ALINHAMENTO[meta?.align ?? "left"]}`}
+                        } ${ALINHAMENTO[meta?.align ?? "left"]} ${
+                          fixa.classe ? `${fixa.classe} ${fundoFixo(row.getIsSelected())}` : ""
+                        }`}
                         // Texto cortado precisa continuar legível de alguma
                         // forma; o title é o caminho mais barato.
                         title={
@@ -793,8 +929,9 @@ export function DataTable<TData extends RowData, TValue>({
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     );
-                  })}
-                  {temPreenchimento && <td aria-hidden="true" className="p-0" />}
+                  }), row.getVisibleCells().map((c) => c.column), temPreenchimento ? (
+                    <td key="trt-preenchimento" aria-hidden="true" className="p-0" />
+                  ) : null)}
                 </tr>
               ))
             )}
@@ -903,14 +1040,21 @@ function BotaoPagina({
   );
 }
 
-/** Menu de mostrar/ocultar colunas. */
+/** Menu de colunas: mostrar/ocultar e, com `fixar`, fixar à esquerda/direita. */
 function MenuColunas<TData extends RowData>({
   table,
+  ocultar,
+  fixar,
   onRestaurarOrdem,
+  onRestaurarFixas,
 }: {
   table: TabelaTanstack<TData>;
+  ocultar: boolean;
+  fixar: boolean;
   /** Só vem quando a reordenação está ligada e a ordem foi mudada. */
   onRestaurarOrdem?: () => void;
+  /** Só vem quando a fixação está ligada e difere da inicial. */
+  onRestaurarFixas?: () => void;
 }) {
   const [aberto, setAberto] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -935,10 +1079,12 @@ function MenuColunas<TData extends RowData>({
     };
   }, [aberto]);
 
-  const colunas = table.getAllLeafColumns().filter((c) => c.getCanHide());
+  const colunas = table
+    .getAllLeafColumns()
+    .filter((c) => (ocultar && c.getCanHide()) || (fixar && c.getCanPin()));
   if (colunas.length === 0) return null;
 
-  const ocultas = colunas.filter((c) => !c.getIsVisible()).length;
+  const ocultas = ocultar ? colunas.filter((c) => !c.getIsVisible()).length : 0;
 
   return (
     <div ref={containerRef} className="relative">
@@ -961,54 +1107,123 @@ function MenuColunas<TData extends RowData>({
       {aberto && (
         <div
           role="menu"
-          className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-(--trt-borda) bg-(--trt-fundo) p-2 shadow-lg"
+          className={`absolute right-0 z-20 mt-2 rounded-xl border border-(--trt-borda) bg-(--trt-fundo) p-2 shadow-lg ${
+            fixar ? "w-72" : "w-60"
+          }`}
         >
-          <div className="flex gap-1 border-b border-(--trt-borda) pb-2">
-            <button
-              type="button"
-              onClick={() => table.toggleAllColumnsVisible(true)}
-              className="flex-1 rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)"
-            >
-              Mostrar todas
-            </button>
-            <button
-              type="button"
-              onClick={() => table.toggleAllColumnsVisible(false)}
-              className="flex-1 rounded-md px-2 py-1 text-xs font-medium text-(--trt-texto)/70 transition-colors hover:bg-(--trt-fundo-cabecalho)"
-            >
-              Ocultar todas
-            </button>
-          </div>
-
-          <ul className="mt-1 max-h-72 overflow-y-auto">
-            {colunas.map((coluna) => (
-              <li key={coluna.id}>
-                <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-(--trt-fundo-cabecalho)">
-                  <input
-                    type="checkbox"
-                    checked={coluna.getIsVisible()}
-                    onChange={coluna.getToggleVisibilityHandler()}
-                    className="size-4 accent-(--trt-primaria)"
-                  />
-                  <span className="truncate">{rotuloDaColuna(coluna)}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-
-          {onRestaurarOrdem && (
-            <div className="mt-1 border-t border-(--trt-borda) pt-2">
+          {ocultar && (
+            <div className="flex gap-1 border-b border-(--trt-borda) pb-2">
               <button
                 type="button"
-                onClick={onRestaurarOrdem}
-                className="w-full rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)"
+                onClick={() => table.toggleAllColumnsVisible(true)}
+                className="flex-1 rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)"
               >
-                Restaurar ordem das colunas
+                Mostrar todas
               </button>
+              <button
+                type="button"
+                onClick={() => table.toggleAllColumnsVisible(false)}
+                className="flex-1 rounded-md px-2 py-1 text-xs font-medium text-(--trt-texto)/70 transition-colors hover:bg-(--trt-fundo-cabecalho)"
+              >
+                Ocultar todas
+              </button>
+            </div>
+          )}
+
+          <ul className="mt-1 max-h-72 overflow-y-auto">
+            {colunas.map((coluna) => {
+              const rotulo = rotuloDaColuna(coluna);
+              const lado = coluna.getIsPinned();
+              return (
+                <li key={coluna.id} className="flex items-center gap-1">
+                  {ocultar && coluna.getCanHide() ? (
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-(--trt-fundo-cabecalho)">
+                      <input
+                        type="checkbox"
+                        checked={coluna.getIsVisible()}
+                        onChange={coluna.getToggleVisibilityHandler()}
+                        className="size-4 accent-(--trt-primaria)"
+                      />
+                      <span className="truncate">{rotulo}</span>
+                    </label>
+                  ) : (
+                    <span className="min-w-0 flex-1 truncate px-2 py-1.5 text-sm">{rotulo}</span>
+                  )}
+                  {fixar && coluna.getCanPin() && (
+                    <>
+                      <BotaoFixar
+                        ativo={lado === "left"}
+                        rotulo={lado === "left" ? `Soltar a coluna ${rotulo}` : `Fixar a coluna ${rotulo} à esquerda`}
+                        onClick={() => coluna.pin(lado === "left" ? false : "left")}
+                        icone={<IconeFixarEsquerda className="size-3.5" />}
+                      />
+                      <BotaoFixar
+                        ativo={lado === "right"}
+                        rotulo={lado === "right" ? `Soltar a coluna ${rotulo}` : `Fixar a coluna ${rotulo} à direita`}
+                        onClick={() => coluna.pin(lado === "right" ? false : "right")}
+                        icone={<IconeFixarDireita className="size-3.5" />}
+                      />
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+
+          {(onRestaurarOrdem || onRestaurarFixas) && (
+            <div className="mt-1 flex flex-col gap-0.5 border-t border-(--trt-borda) pt-2">
+              {onRestaurarOrdem && (
+                <button
+                  type="button"
+                  onClick={onRestaurarOrdem}
+                  className="w-full rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)"
+                >
+                  Restaurar ordem das colunas
+                </button>
+              )}
+              {onRestaurarFixas && (
+                <button
+                  type="button"
+                  onClick={onRestaurarFixas}
+                  className="w-full rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)"
+                >
+                  Restaurar colunas fixas
+                </button>
+              )}
             </div>
           )}
         </div>
       )}
     </div>
+  );
+}
+
+/** Botão de fixar/soltar no menu de colunas (aceso quando a coluna está fixa daquele lado). */
+function BotaoFixar({
+  ativo,
+  rotulo,
+  onClick,
+  icone,
+}: {
+  ativo: boolean;
+  rotulo: string;
+  onClick: () => void;
+  icone: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={ativo}
+      aria-label={rotulo}
+      title={rotulo}
+      className={`shrink-0 rounded-md p-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria) ${
+        ativo
+          ? "bg-(--trt-primaria)/15 text-(--trt-primaria)"
+          : "text-(--trt-texto)/40 hover:bg-(--trt-fundo-cabecalho) hover:text-(--trt-texto)"
+      }`}
+    >
+      {icone}
+    </button>
   );
 }

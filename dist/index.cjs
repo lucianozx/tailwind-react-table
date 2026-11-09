@@ -97,6 +97,16 @@ var IconeArrastar = (p) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icone, {
   /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "15", cy: "5", r: "1" }),
   /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "15", cy: "19", r: "1" })
 ] });
+var IconeFixarEsquerda = (p) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icone, { ...p, children: [
+  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M3 19V5" }),
+  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "m13 6-6 6 6 6" }),
+  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M7 12h14" })
+] });
+var IconeFixarDireita = (p) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icone, { ...p, children: [
+  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M17 12H3" }),
+  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "m11 18 6-6-6-6" }),
+  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M21 5v14" })
+] });
 
 // src/cores.ts
 var CORES_PADRAO = {
@@ -138,6 +148,7 @@ function colunasFolha(columns, larguraMinimaPadrao) {
         id,
         podeOrdenar: def.enableSorting !== false,
         podeOcultar: def.enableHiding !== false,
+        podeFixar: def.enablePinning !== false,
         larguraMinima: minima,
         larguraMaxima: Math.max(minima, Math.min(def.maxSize ?? LARGURA_TETO, LARGURA_TETO))
       });
@@ -157,6 +168,24 @@ function mesclarOrdem(salva, padrao) {
     resultado.splice(posicao, 0, id);
   });
   return resultado;
+}
+function limparFixas(bruto, colunas) {
+  const podem = new Set(colunas.filter((c) => c.podeFixar).map((c) => c.id));
+  const usados = /* @__PURE__ */ new Set();
+  const lado = (lista) => {
+    if (!Array.isArray(lista)) return [];
+    const saida = [];
+    for (const id of lista) {
+      if (typeof id !== "string" || !podem.has(id) || usados.has(id)) continue;
+      usados.add(id);
+      saida.push(id);
+    }
+    return saida;
+  };
+  if (!ehObjeto(bruto)) return { left: [], right: [] };
+  const left = lado(bruto.left);
+  const right = lado(bruto.right);
+  return { left, right };
 }
 function estadoDoLayout(bruto, colunas, padrao, permitido) {
   if (!ehObjeto(bruto)) return padrao;
@@ -198,7 +227,11 @@ function estadoDoLayout(bruto, colunas, padrao, permitido) {
       if (typeof valor === "boolean") columnVisibility[c.id] = valor;
     }
   }
-  return { sorting, columnOrder, columnSizing, columnVisibility };
+  let columnPinning = padrao.columnPinning;
+  if (permitido.fixar && ehObjeto(bruto.colunasFixas)) {
+    columnPinning = limparFixas(bruto.colunasFixas, colunas);
+  }
+  return { sorting, columnOrder, columnSizing, columnVisibility, columnPinning };
 }
 function layoutDoEstado(e, padrao) {
   const larguras = {};
@@ -215,13 +248,17 @@ function layoutDoEstado(e, padrao) {
   const ordem = e.columnOrder.filter((id) => padrao.ids.includes(id));
   const ordemPadrao = padrao.ids.slice(0, ordem.length);
   const ehPadrao = ordem.every((id, i) => id === ordemPadrao[i]);
-  return {
+  const layout = {
     versao: 1,
     ordenacao: e.sorting.map(({ id, desc }) => ({ id, desc })),
     ordemColunas: ehPadrao ? [] : ordem,
     larguras,
     colunasVisiveis
   };
+  const fixas = { left: [...e.columnPinning.left ?? []], right: [...e.columnPinning.right ?? []] };
+  const fixasPadrao = { left: padrao.fixas.left ?? [], right: padrao.fixas.right ?? [] };
+  if (serializar(fixas) !== serializar(fixasPadrao)) layout.colunasFixas = fixas;
+  return layout;
 }
 function serializar(valor) {
   try {
@@ -329,6 +366,11 @@ var ALINHAMENTO = {
   center: "text-center",
   right: "text-right"
 };
+var SOMBRA_FIXA_ESQUERDA = "shadow-[inset_-1px_0_0_var(--trt-borda),6px_0_8px_-6px_color-mix(in_oklab,var(--trt-texto)_30%,transparent)]";
+var SOMBRA_FIXA_DIREITA = "shadow-[inset_1px_0_0_var(--trt-borda),-6px_0_8px_-6px_color-mix(in_oklab,var(--trt-texto)_30%,transparent)]";
+var FUNDO_FIXO_SELECIONADO = "bg-[color-mix(in_oklab,var(--trt-primaria)_10%,var(--trt-fundo))]";
+var FUNDO_FIXO_HOVER = "group-hover/linha:bg-[color-mix(in_oklab,var(--trt-fundo-cabecalho)_60%,var(--trt-fundo))]";
+var FUNDO_FIXO_HOVER_CLICAVEL = "group-hover/linha:bg-(--trt-fundo-cabecalho) group-focus/linha:bg-(--trt-fundo-cabecalho)";
 var LARGURA_SELECAO = 44;
 var LARGURA_MINIMA_COLUNA = 60;
 var PASSO_TECLADO = 10;
@@ -384,9 +426,12 @@ function DataTable({
   enableColumnOrdering = false,
   layoutSalvo,
   onLayoutChange,
-  atrasoLayoutMs = 3e3
+  atrasoLayoutMs = 3e3,
+  enableColumnPinning = false,
+  initialState
 }) {
   const infoColunas = colunasFolha(columns, LARGURA_MINIMA_COLUNA);
+  const fixasPadrao = enableColumnPinning ? limparFixas(initialState?.columnPinning, infoColunas) : { left: [], right: [] };
   const calcularLayout = (bruto) => estadoDoLayout(
     bruto,
     infoColunas,
@@ -394,12 +439,14 @@ function DataTable({
       sorting: initialSorting,
       columnOrder: [],
       columnSizing: {},
-      columnVisibility: initialColumnVisibility
+      columnVisibility: initialColumnVisibility,
+      columnPinning: fixasPadrao
     },
     {
       ocultar: enableColumnVisibility,
       reordenar: enableColumnOrdering,
-      redimensionar: enableColumnResizing
+      redimensionar: enableColumnResizing,
+      fixar: enableColumnPinning
     }
   );
   const [estadoInicial] = React2.useState(() => calcularLayout(layoutSalvo));
@@ -418,9 +465,13 @@ function DataTable({
   const [columnVisibility, setColumnVisibility] = React2.useState(
     estadoInicial.columnVisibility
   );
+  const [columnPinning, setColumnPinning] = React2.useState(
+    estadoInicial.columnPinning
+  );
   useLayoutSalvo({
-    estado: { sorting, columnOrder, columnSizing, columnVisibility },
+    estado: { sorting, columnOrder, columnSizing, columnVisibility, columnPinning },
     aplicarEstado: (e) => {
+      setColumnPinning(e.columnPinning);
       setSorting(e.sorting);
       setColumnOrder(e.columnOrder);
       setColumnSizing(e.columnSizing);
@@ -428,7 +479,11 @@ function DataTable({
     },
     layoutSalvo,
     calcular: calcularLayout,
-    padrao: { ids: infoColunas.map((c) => c.id), visibilidade: initialColumnVisibility },
+    padrao: {
+      ids: infoColunas.map((c) => c.id),
+      visibilidade: initialColumnVisibility,
+      fixas: fixasPadrao
+    },
     onLayoutChange,
     atrasoMs: atrasoLayoutMs
   });
@@ -446,7 +501,8 @@ function DataTable({
       pagination,
       rowSelection,
       columnSizing,
-      columnOrder
+      columnOrder,
+      columnPinning
     },
     getRowId: getRowId ? (row) => getRowId(row) : void 0,
     globalFilterFn: filtroGlobal,
@@ -472,6 +528,8 @@ function DataTable({
     },
     onColumnSizingChange: setColumnSizing,
     onColumnOrderChange: setColumnOrder,
+    onColumnPinningChange: setColumnPinning,
+    enableColumnPinning,
     getCoreRowModel: (0, import_react_table.getCoreRowModel)(),
     getFilteredRowModel: (0, import_react_table.getFilteredRowModel)(),
     getSortedRowModel: (0, import_react_table.getSortedRowModel)(),
@@ -497,8 +555,13 @@ function DataTable({
     onSelecaoChange(linhas);
   }
   function moverColuna(origem, destino, focar = false) {
-    const ordemAtual = table.getAllLeafColumns().map((c) => c.id);
-    table.setColumnOrder(moverNaOrdem(ordemAtual, origem, destino));
+    const lado = table.getColumn(origem)?.getIsPinned();
+    if (lado) {
+      table.setColumnPinning((p) => ({ ...p, [lado]: moverNaOrdem(p[lado] ?? [], origem, destino) }));
+    } else {
+      const ordemAtual = table.getAllLeafColumns().map((c) => c.id);
+      table.setColumnOrder(moverNaOrdem(ordemAtual, origem, destino));
+    }
     if (focar) {
       requestAnimationFrame(() => {
         raizRef.current?.querySelector(`[data-trt-mover="${CSS.escape(origem)}"]`)?.focus();
@@ -511,13 +574,53 @@ function DataTable({
   const ultima = Math.min((pagination.pageIndex + 1) * pagination.pageSize, totalFiltrado);
   const temSelecao = enableRowSelection !== false;
   const qtdSelecionadas = temSelecao ? table.getSelectedRowModel().rows.length : 0;
-  const temElastica = table.getVisibleLeafColumns().some((c) => c.columnDef.meta?.elastica);
-  const temPreenchimento = enableColumnResizing && !temElastica;
-  const larguraDaColuna = (c) => enableColumnResizing ? c.getSize() : c.columnDef.size ?? 150;
-  const larguraMinima = temElastica || enableColumnResizing ? table.getVisibleLeafColumns().reduce((soma, c) => soma + larguraDaColuna(c), 0) + (temSelecao ? LARGURA_SELECAO : 0) : void 0;
+  const fixasEsquerda = enableColumnPinning ? table.getLeftVisibleLeafColumns() : [];
+  const fixasDireita = enableColumnPinning ? table.getRightVisibleLeafColumns() : [];
+  const temFixas = fixasEsquerda.length > 0 || fixasDireita.length > 0;
+  const ehElastica = (c) => !!c.columnDef.meta?.elastica && !(enableColumnPinning && c.getIsPinned());
+  const temElastica = table.getVisibleLeafColumns().some(ehElastica);
+  const larguraExata = enableColumnResizing || temFixas;
+  const temPreenchimento = larguraExata && !temElastica;
+  const larguraDaColuna = (c) => larguraExata ? c.getSize() : c.columnDef.size ?? 150;
+  const larguraMinima = temElastica || larguraExata ? table.getVisibleLeafColumns().reduce((soma, c) => soma + larguraDaColuna(c), 0) + (temSelecao ? LARGURA_SELECAO : 0) : void 0;
   const colunasVisiveis = table.getVisibleLeafColumns().length + (temSelecao ? 1 : 0) + (temPreenchimento ? 1 : 0);
   const multiOrdenacao = sorting.length > 1;
-  const ordemVisivel = table.getVisibleLeafColumns().map((c) => c.id);
+  const ordemVisivel = [
+    ...table.getLeftVisibleLeafColumns(),
+    ...table.getCenterVisibleLeafColumns(),
+    ...table.getRightVisibleLeafColumns()
+  ].map((c) => c.id);
+  const ladoDe = (id) => (enableColumnPinning ? table.getColumn(id)?.getIsPinned() : false) || "centro";
+  const ultimaEsquerda = fixasEsquerda[fixasEsquerda.length - 1]?.id;
+  const primeiraDireita = fixasDireita[0]?.id;
+  const selecaoFixa = temSelecao && fixasEsquerda.length > 0;
+  function fixacao(column) {
+    const lado = enableColumnPinning ? column.getIsPinned() : false;
+    if (lado === "left") {
+      return {
+        style: { position: "sticky", left: column.getStart("left") + (temSelecao ? LARGURA_SELECAO : 0) },
+        classe: `z-[2] ${column.id === ultimaEsquerda ? SOMBRA_FIXA_ESQUERDA : ""}`
+      };
+    }
+    if (lado === "right") {
+      return {
+        style: { position: "sticky", right: column.getAfter("right") },
+        classe: `z-[2] ${column.id === primeiraDireita ? SOMBRA_FIXA_DIREITA : ""}`
+      };
+    }
+    return { style: {}, classe: "" };
+  }
+  function fundoFixo(selecionada) {
+    const base = selecionada && temSelecao ? FUNDO_FIXO_SELECIONADO : "bg-(--trt-fundo)";
+    const hover = onRowClick ? FUNDO_FIXO_HOVER_CLICAVEL : FUNDO_FIXO_HOVER;
+    return `${base} ${hover}`;
+  }
+  function comPreenchimento(itens, colunasDaLinha, extra) {
+    if (!extra) return itens;
+    const i = colunasDaLinha.findIndex((c) => enableColumnPinning && c.getIsPinned() === "right");
+    const posicao = i < 0 ? itens.length : i;
+    return [...itens.slice(0, posicao), extra, ...itens.slice(posicao)];
+  }
   const qtdGruposCabecalho = table.getHeaderGroups().length;
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
     "div",
@@ -526,7 +629,7 @@ function DataTable({
       style: variaveisDeCor(cores),
       className: `overflow-hidden rounded-2xl border border-(--trt-borda) bg-(--trt-fundo) text-(--trt-texto) shadow-sm ${className}`,
       children: [
-        (enableGlobalFilter || enableColumnVisibility || toolbarActions || filtros) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "flex flex-wrap items-center justify-between gap-3 border-b border-(--trt-borda) px-4 py-3", children: [
+        (enableGlobalFilter || enableColumnVisibility || enableColumnPinning || toolbarActions || filtros) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "flex flex-wrap items-center justify-between gap-3 border-b border-(--trt-borda) px-4 py-3", children: [
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "flex min-w-0 flex-1 flex-wrap items-center gap-2", children: [
             enableGlobalFilter ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "relative min-w-0 flex-1 sm:max-w-xs", children: [
               /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
@@ -562,11 +665,14 @@ function DataTable({
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "flex items-center gap-2", children: [
             toolbarActions,
-            enableColumnVisibility && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+            (enableColumnVisibility || enableColumnPinning) && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
               MenuColunas,
               {
                 table,
-                onRestaurarOrdem: enableColumnOrdering && columnOrder.length > 0 ? () => table.resetColumnOrder(true) : void 0
+                ocultar: enableColumnVisibility,
+                fixar: enableColumnPinning,
+                onRestaurarOrdem: enableColumnOrdering && columnOrder.length > 0 ? () => table.resetColumnOrder(true) : void 0,
+                onRestaurarFixas: enableColumnPinning && JSON.stringify(columnPinning) !== JSON.stringify(fixasPadrao) ? () => table.setColumnPinning(fixasPadrao) : void 0
               }
             )
           ] })
@@ -574,7 +680,7 @@ function DataTable({
         /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "overflow-x-auto", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
           "table",
           {
-            className: `w-full border-collapse text-sm ${temElastica || enableColumnResizing ? "table-fixed" : ""} ${table.getState().columnSizingInfo.isResizingColumn ? "cursor-col-resize select-none" : ""}`,
+            className: `w-full border-collapse text-sm ${temElastica || larguraExata ? "table-fixed" : ""} ${table.getState().columnSizingInfo.isResizingColumn ? "cursor-col-resize select-none" : ""}`,
             style: larguraMinima ? { minWidth: larguraMinima } : void 0,
             children: [
               /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("thead", { className: "bg-(--trt-fundo-cabecalho)", children: table.getHeaderGroups().map((headerGroup, indiceGrupo) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("tr", { children: [
@@ -583,8 +689,8 @@ function DataTable({
                   {
                     scope: "col",
                     rowSpan: qtdGruposCabecalho,
-                    style: { width: LARGURA_SELECAO },
-                    className: "px-3 py-2.5 text-center",
+                    style: { width: LARGURA_SELECAO, ...selecaoFixa ? { position: "sticky", left: 0 } : {} },
+                    className: `px-3 py-2.5 text-center ${selecaoFixa ? "z-[2] bg-(--trt-fundo-cabecalho)" : ""}`,
                     children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
                       CaixaMarcacao,
                       {
@@ -598,12 +704,13 @@ function DataTable({
                     )
                   }
                 ),
-                headerGroup.headers.map((header) => {
+                comPreenchimento(headerGroup.headers.map((header) => {
                   const { column } = header;
                   const align = column.columnDef.meta?.align ?? "left";
                   const ordenacao = column.getIsSorted();
-                  const elastica = column.columnDef.meta?.elastica;
-                  const largura = elastica ? void 0 : enableColumnResizing ? header.getSize() : column.columnDef.size;
+                  const elastica = ehElastica(column);
+                  const fixa = fixacao(column);
+                  const largura = elastica ? void 0 : larguraExata ? header.getSize() : column.columnDef.size;
                   const rotulo = rotuloDaColuna(column);
                   const podeRedimensionar = enableColumnResizing && !elastica && !header.isPlaceholder && column.getCanResize();
                   const podeMover = enableColumnOrdering && !header.isPlaceholder && header.subHeaders.length === 0;
@@ -627,23 +734,24 @@ function DataTable({
                     {
                       scope: "col",
                       colSpan: header.colSpan > 1 ? header.colSpan : void 0,
-                      style: largura ? { width: largura } : void 0,
+                      style: largura || fixa.classe ? { ...largura ? { width: largura } : {}, ...fixa.style } : void 0,
                       "aria-sort": ordenacao === "asc" ? "ascending" : ordenacao === "desc" ? "descending" : void 0,
                       onDragOver: podeMover ? (e) => {
                         if (!arrastando || arrastando === column.id) return;
+                        if (ladoDe(arrastando) !== ladoDe(column.id)) return;
                         e.preventDefault();
                         e.dataTransfer.dropEffect = "move";
                         if (alvoSoltura !== column.id) setAlvoSoltura(column.id);
                       } : void 0,
                       onDrop: podeMover ? (e) => {
                         e.preventDefault();
-                        if (arrastando && arrastando !== column.id) {
+                        if (arrastando && arrastando !== column.id && ladoDe(arrastando) === ladoDe(column.id)) {
                           moverColuna(arrastando, column.id);
                         }
                         setArrastando(null);
                         setAlvoSoltura(null);
                       } : void 0,
-                      className: `px-4 py-2.5 font-semibold whitespace-nowrap text-(--trt-texto) ${ALINHAMENTO[align]} ${podeRedimensionar ? "relative" : ""} ${enableColumnResizing ? "overflow-hidden" : ""} ${arrastando === column.id ? "opacity-50" : ""} ${indicadorSoltura}`,
+                      className: `px-4 py-2.5 font-semibold whitespace-nowrap text-(--trt-texto) ${ALINHAMENTO[align]} ${podeRedimensionar ? "relative" : ""} ${enableColumnResizing ? "overflow-hidden" : ""} ${arrastando === column.id ? "opacity-50" : ""} ${fixa.classe ? `${fixa.classe} bg-(--trt-fundo-cabecalho)` : ""} ${indicadorSoltura}`,
                       children: [
                         podeMover ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
                           "div",
@@ -673,7 +781,7 @@ function DataTable({
                                   onKeyDown: (e) => {
                                     const i = ordemVisivel.indexOf(column.id);
                                     const vizinho = e.key === "ArrowLeft" ? ordemVisivel[i - 1] : e.key === "ArrowRight" ? ordemVisivel[i + 1] : void 0;
-                                    if (vizinho) {
+                                    if (vizinho && ladoDe(vizinho) === ladoDe(column.id)) {
                                       e.preventDefault();
                                       moverColuna(column.id, vizinho, true);
                                     }
@@ -708,7 +816,7 @@ function DataTable({
                               const nova = Math.min(maximo, Math.max(minimo, column.getSize() + delta));
                               table.setColumnSizing((s) => ({ ...s, [column.id]: nova }));
                             },
-                            className: "group/alca absolute top-0 right-0 z-10 flex h-full w-2.5 cursor-col-resize touch-none justify-end select-none focus:outline-none",
+                            className: "group/alca absolute top-0 right-0 z-[1] flex h-full w-2.5 cursor-col-resize touch-none justify-end select-none focus:outline-none",
                             children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
                               "span",
                               {
@@ -721,8 +829,7 @@ function DataTable({
                     },
                     header.id
                   );
-                }),
-                temPreenchimento && indiceGrupo === 0 && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("th", { "aria-hidden": "true", rowSpan: qtdGruposCabecalho, className: "p-0" })
+                }), headerGroup.headers.map((h) => h.column), temPreenchimento && indiceGrupo === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("th", { "aria-hidden": "true", rowSpan: qtdGruposCabecalho, className: "p-0" }, "trt-preenchimento") : null)
               ] }, headerGroup.id)) }),
               /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("tbody", { children: table.getRowModel().rows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("tr", { children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
                 "td",
@@ -743,12 +850,13 @@ function DataTable({
                   } : void 0,
                   tabIndex: onRowClick ? 0 : void 0,
                   "aria-selected": temSelecao ? row.getIsSelected() : void 0,
-                  className: `border-t border-(--trt-borda) transition-colors ${temSelecao && row.getIsSelected() ? "bg-(--trt-primaria)/10" : ""} ${onRowClick ? "cursor-pointer hover:bg-(--trt-fundo-cabecalho) focus:bg-(--trt-fundo-cabecalho) focus:outline-none" : "hover:bg-(--trt-fundo-cabecalho)/60"} ${rowClassName?.(row.original) ?? ""}`,
+                  className: `group/linha border-t border-(--trt-borda) transition-colors ${temSelecao && row.getIsSelected() ? "bg-(--trt-primaria)/10" : ""} ${onRowClick ? "cursor-pointer hover:bg-(--trt-fundo-cabecalho) focus:bg-(--trt-fundo-cabecalho) focus:outline-none" : "hover:bg-(--trt-fundo-cabecalho)/60"} ${rowClassName?.(row.original) ?? ""}`,
                   children: [
                     temSelecao && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
                       "td",
                       {
-                        className: "px-3 py-2.5 text-center",
+                        style: selecaoFixa ? { position: "sticky", left: 0 } : void 0,
+                        className: `px-3 py-2.5 text-center ${selecaoFixa ? `z-[2] ${fundoFixo(row.getIsSelected())}` : ""}`,
                         onClick: (e) => {
                           e.stopPropagation();
                           if (e.target === e.currentTarget && row.getCanSelect()) row.toggleSelected();
@@ -765,20 +873,21 @@ function DataTable({
                         )
                       }
                     ),
-                    row.getVisibleCells().map((cell) => {
+                    comPreenchimento(row.getVisibleCells().map((cell) => {
                       const meta = cell.column.columnDef.meta;
                       const valor = cell.getValue();
+                      const fixa = fixacao(cell.column);
                       return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
                         "td",
                         {
-                          className: `max-w-0 px-4 py-2.5 ${meta?.wrap ? "" : "truncate whitespace-nowrap"} ${ALINHAMENTO[meta?.align ?? "left"]}`,
+                          style: fixa.classe ? fixa.style : void 0,
+                          className: `max-w-0 px-4 py-2.5 ${meta?.wrap ? "" : "truncate whitespace-nowrap"} ${ALINHAMENTO[meta?.align ?? "left"]} ${fixa.classe ? `${fixa.classe} ${fundoFixo(row.getIsSelected())}` : ""}`,
                           title: !meta?.wrap && typeof valor === "string" ? valor : void 0,
                           children: (0, import_react_table.flexRender)(cell.column.columnDef.cell, cell.getContext())
                         },
                         cell.id
                       );
-                    }),
-                    temPreenchimento && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("td", { "aria-hidden": "true", className: "p-0" })
+                    }), row.getVisibleCells().map((c) => c.column), temPreenchimento ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("td", { "aria-hidden": "true", className: "p-0" }, "trt-preenchimento") : null)
                   ]
                 },
                 row.id
@@ -884,7 +993,10 @@ function BotaoPagina({
 }
 function MenuColunas({
   table,
-  onRestaurarOrdem
+  ocultar,
+  fixar,
+  onRestaurarOrdem,
+  onRestaurarFixas
 }) {
   const [aberto, setAberto] = React2.useState(false);
   const containerRef = React2.useRef(null);
@@ -905,9 +1017,9 @@ function MenuColunas({
       document.removeEventListener("keydown", aoTeclar);
     };
   }, [aberto]);
-  const colunas = table.getAllLeafColumns().filter((c) => c.getCanHide());
+  const colunas = table.getAllLeafColumns().filter((c) => ocultar && c.getCanHide() || fixar && c.getCanPin());
   if (colunas.length === 0) return null;
-  const ocultas = colunas.filter((c) => !c.getIsVisible()).length;
+  const ocultas = ocultar ? colunas.filter((c) => !c.getIsVisible()).length : 0;
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { ref: containerRef, className: "relative", children: [
     /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
       "button",
@@ -928,9 +1040,9 @@ function MenuColunas({
       "div",
       {
         role: "menu",
-        className: "absolute right-0 z-20 mt-2 w-60 rounded-xl border border-(--trt-borda) bg-(--trt-fundo) p-2 shadow-lg",
+        className: `absolute right-0 z-20 mt-2 rounded-xl border border-(--trt-borda) bg-(--trt-fundo) p-2 shadow-lg ${fixar ? "w-72" : "w-60"}`,
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "flex gap-1 border-b border-(--trt-borda) pb-2", children: [
+          ocultar && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "flex gap-1 border-b border-(--trt-borda) pb-2", children: [
             /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
               "button",
               {
@@ -950,31 +1062,87 @@ function MenuColunas({
               }
             )
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("ul", { className: "mt-1 max-h-72 overflow-y-auto", children: colunas.map((coluna) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { className: "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-(--trt-fundo-cabecalho)", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-              "input",
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("ul", { className: "mt-1 max-h-72 overflow-y-auto", children: colunas.map((coluna) => {
+            const rotulo = rotuloDaColuna(coluna);
+            const lado = coluna.getIsPinned();
+            return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("li", { className: "flex items-center gap-1", children: [
+              ocultar && coluna.getCanHide() ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { className: "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-(--trt-fundo-cabecalho)", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "input",
+                  {
+                    type: "checkbox",
+                    checked: coluna.getIsVisible(),
+                    onChange: coluna.getToggleVisibilityHandler(),
+                    className: "size-4 accent-(--trt-primaria)"
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "truncate", children: rotulo })
+              ] }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "min-w-0 flex-1 truncate px-2 py-1.5 text-sm", children: rotulo }),
+              fixar && coluna.getCanPin() && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  BotaoFixar,
+                  {
+                    ativo: lado === "left",
+                    rotulo: lado === "left" ? `Soltar a coluna ${rotulo}` : `Fixar a coluna ${rotulo} \xE0 esquerda`,
+                    onClick: () => coluna.pin(lado === "left" ? false : "left"),
+                    icone: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(IconeFixarEsquerda, { className: "size-3.5" })
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  BotaoFixar,
+                  {
+                    ativo: lado === "right",
+                    rotulo: lado === "right" ? `Soltar a coluna ${rotulo}` : `Fixar a coluna ${rotulo} \xE0 direita`,
+                    onClick: () => coluna.pin(lado === "right" ? false : "right"),
+                    icone: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(IconeFixarDireita, { className: "size-3.5" })
+                  }
+                )
+              ] })
+            ] }, coluna.id);
+          }) }),
+          (onRestaurarOrdem || onRestaurarFixas) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "mt-1 flex flex-col gap-0.5 border-t border-(--trt-borda) pt-2", children: [
+            onRestaurarOrdem && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "button",
               {
-                type: "checkbox",
-                checked: coluna.getIsVisible(),
-                onChange: coluna.getToggleVisibilityHandler(),
-                className: "size-4 accent-(--trt-primaria)"
+                type: "button",
+                onClick: onRestaurarOrdem,
+                className: "w-full rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)",
+                children: "Restaurar ordem das colunas"
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "truncate", children: rotuloDaColuna(coluna) })
-          ] }) }, coluna.id)) }),
-          onRestaurarOrdem && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "mt-1 border-t border-(--trt-borda) pt-2", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-            "button",
-            {
-              type: "button",
-              onClick: onRestaurarOrdem,
-              className: "w-full rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)",
-              children: "Restaurar ordem das colunas"
-            }
-          ) })
+            onRestaurarFixas && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "button",
+              {
+                type: "button",
+                onClick: onRestaurarFixas,
+                className: "w-full rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)",
+                children: "Restaurar colunas fixas"
+              }
+            )
+          ] })
         ]
       }
     )
   ] });
+}
+function BotaoFixar({
+  ativo,
+  rotulo,
+  onClick,
+  icone
+}) {
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+    "button",
+    {
+      type: "button",
+      onClick,
+      "aria-pressed": ativo,
+      "aria-label": rotulo,
+      title: rotulo,
+      className: `shrink-0 rounded-md p-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria) ${ativo ? "bg-(--trt-primaria)/15 text-(--trt-primaria)" : "text-(--trt-texto)/40 hover:bg-(--trt-fundo-cabecalho) hover:text-(--trt-texto)"}`,
+      children: icone
+    }
+  );
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
