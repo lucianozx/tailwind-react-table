@@ -51,7 +51,7 @@ function criarColunas(elastica: boolean): ColumnDef<Cliente, any>[] {
       cell: ({ getValue }) => dataBR(getValue() as string),
     },
     {
-      id: "acoes",
+      id: "action",
       header: "Ações",
       size: 100,
       enableSorting: false,
@@ -110,7 +110,7 @@ const CONFIG_PADRAO: Config = {
   enableColumnResizing: true,
   enableColumnOrdering: true,
   enableColumnPinning: true,
-  fixasIniciais: '{ "left": ["teste", "nome"], "right": ["acoes"] }',
+  fixasIniciais: '{ "right": ["action"] }',
   elastica: false,
   linhaClicavel: true,
   esmaecerInativos: false,
@@ -134,10 +134,20 @@ function lerJSON<T>(chave: string): T | null {
 }
 
 function App() {
-  const [config, setConfig] = React.useState<Config>(() => ({
-    ...CONFIG_PADRAO,
-    ...lerJSON<Partial<Config>>(CHAVE_CONFIG),
-  }));
+  const [config, setConfig] = React.useState<Config>(() => {
+    const salva = { ...CONFIG_PADRAO, ...lerJSON<Partial<Config>>(CHAVE_CONFIG) };
+    // Opções guardadas no navegador com um padrão antigo passam para o atual
+    // (até a v0.3.0 a coluna de ações se chamava "acoes" e o padrão fixava
+    // também "teste" e "nome" à esquerda). Valor digitado à mão é mantido.
+    const PADROES_ANTIGOS = [
+      '{ "left": ["teste", "nome"], "right": ["acoes"] }',
+      '{ "left": ["teste", "nome"], "right": ["action"] }',
+    ];
+    const fixas = PADROES_ANTIGOS.includes(salva.fixasIniciais)
+      ? CONFIG_PADRAO.fixasIniciais
+      : salva.fixasIniciais.replace(/"acoes"/g, '"action"');
+    return { ...salva, fixasIniciais: fixas };
+  });
   const [geracao, setGeracao] = React.useState(0); // muda a key → recria a tabela
   const [selecionados, setSelecionados] = React.useState<Cliente[]>([]);
   const [situacao, setSituacao] = React.useState<"todos" | "ativos" | "inativos">("todos");
@@ -214,7 +224,7 @@ function App() {
             />
             {erroFixas && <span className="text-xs text-red-600">{erroFixas}</span>}
             <span className="text-[11px] text-zinc-400">
-              ids: id, nome, email, telefone, cidade, estado, ativo, valor, pedidos, cadastro, acoes
+              ids: id, nome, email, telefone, cidade, estado, ativo, valor, pedidos, cadastro, action
             </span>
           </label>
           <Opcao rotulo="Coluna Cliente elástica" valor={config.elastica} onChange={(v) => mudar("elastica", v)} />

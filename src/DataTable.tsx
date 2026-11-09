@@ -246,7 +246,7 @@ export interface DataTableProps<TData extends RowData, TValue> {
   enableColumnPinning?: boolean;
   /**
    * Estado inicial, no formato do Material React Table. Por enquanto:
-   * `columnPinning: { left: ["nome"], right: ["acoes"] }` (vale com
+   * `columnPinning: { left: ["nome"], right: ["action"] }` (vale com
    * `enableColumnPinning`; ids de colunas que não existem são ignorados).
    */
   initialState?: { columnPinning?: ColumnPinningState };
