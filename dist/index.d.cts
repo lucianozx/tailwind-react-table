@@ -22,6 +22,27 @@ interface CoresTabela {
 /** Padrão: tons do verde #123F36. */
 declare const CORES_PADRAO: CoresTabela;
 
+/**
+ * Layout da tabela que o usuário montou: ordenação, ordem, largura e
+ * visibilidade das colunas. É o JSON que `onLayoutChange` entrega para ser
+ * gravado e que volta em `layoutSalvo`.
+ */
+interface LayoutTabela {
+    /** Versão do formato, para migrar no futuro sem quebrar o que está salvo. */
+    versao: 1;
+    /** Colunas ordenadas, na ordem de prioridade. */
+    ordenacao: {
+        id: string;
+        desc: boolean;
+    }[];
+    /** Ordem das colunas por id. Vazio = ordem das `columns`. */
+    ordemColunas: string[];
+    /** Largura em px por id de coluna (só as que o usuário mudou). */
+    larguras: Record<string, number>;
+    /** `false` = coluna oculta. Coluna ausente segue o padrão. */
+    colunasVisiveis: Record<string, boolean>;
+}
+
 declare module "@tanstack/react-table" {
     interface ColumnMeta<TData extends RowData, TValue> {
         /**
@@ -79,7 +100,46 @@ interface DataTableProps<TData extends RowData, TValue> {
      */
     cores?: Partial<CoresTabela>;
     className?: string;
+    /**
+     * Caixas de marcação para selecionar linhas. A caixa do cabeçalho marca ou
+     * desmarca todas as linhas **visíveis** (as da página atual, já filtradas).
+     * A seleção continua ao trocar de página ou de busca. Aceita uma função
+     * para liberar só algumas linhas (as outras ficam com a caixa desativada).
+     * Padrão: `false`.
+     */
+    enableRowSelection?: boolean | ((linha: TData) => boolean);
+    /** Chamado a cada mudança na seleção, com todas as linhas selecionadas. */
+    onSelecaoChange?: (linhas: TData[]) => void;
+    /**
+     * Redimensionar colunas arrastando a borda direita do cabeçalho (ou com as
+     * setas ←/→ do teclado na alça). Duplo clique na alça volta ao `size`
+     * original. Padrão: `false`.
+     */
+    enableColumnResizing?: boolean;
+    /**
+     * Reordenar colunas arrastando a alça (⋮⋮) do cabeçalho, ou com as setas
+     * ←/→ do teclado com a alça em foco. O menu de colunas ganha "Restaurar
+     * ordem". Padrão: `false`.
+     */
+    enableColumnOrdering?: boolean;
+    /**
+     * Layout salvo (o JSON que o `onLayoutChange` entregou antes), para abrir
+     * a tabela como o usuário deixou. É validado: coluna que não existe mais é
+     * ignorada, coluna nova e valor inválido ficam com o padrão. Lido na
+     * montagem; se chegar depois (busca no cliente), é aplicado uma vez, desde
+     * que o usuário ainda não tenha mexido. Para trocar depois, mude a `key`.
+     */
+    layoutSalvo?: LayoutTabela | Record<string, unknown> | null;
+    /**
+     * Chamado com o layout (ordenação, ordem, larguras e colunas visíveis)
+     * depois de `atrasoLayoutMs` sem nenhuma mudança. Pode devolver Promise;
+     * erro vai para o console e não quebra a tabela. Grava na hora o que
+     * estiver esperando ao sair da tela ou fechar a aba.
+     */
+    onLayoutChange?: (layout: LayoutTabela) => void | Promise<unknown>;
+    /** Espera, em ms, sem mudanças antes de chamar `onLayoutChange`. Padrão: 3000. */
+    atrasoLayoutMs?: number;
 }
-declare function DataTable<TData extends RowData, TValue>({ columns, data, getRowId, onRowClick, rowClassName, initialSorting, initialColumnVisibility, initialPageSize, pageSizeOptions, enableGlobalFilter, enableColumnVisibility, searchPlaceholder, emptyMessage, toolbarActions, filtros, rodapeTotais, cores, className, }: DataTableProps<TData, TValue>): React.JSX.Element;
+declare function DataTable<TData extends RowData, TValue>({ columns, data, getRowId, onRowClick, rowClassName, initialSorting, initialColumnVisibility, initialPageSize, pageSizeOptions, enableGlobalFilter, enableColumnVisibility, searchPlaceholder, emptyMessage, toolbarActions, filtros, rodapeTotais, cores, className, enableRowSelection, onSelecaoChange, enableColumnResizing, enableColumnOrdering, layoutSalvo, onLayoutChange, atrasoLayoutMs, }: DataTableProps<TData, TValue>): React.JSX.Element;
 
-export { CORES_PADRAO, type CoresTabela, DataTable, type DataTableProps };
+export { CORES_PADRAO, type CoresTabela, DataTable, type DataTableProps, type LayoutTabela };

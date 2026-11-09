@@ -8,7 +8,7 @@ biblioteca de ícones (os ícones são SVG embutidos).
 Inspirada no [Material React Table](https://www.material-react-table.com/);
 os recursos de lá serão trazidos aos poucos, escolhidos um a um.
 
-## O que já faz (v0.1.0)
+## O que já faz (v0.2.0)
 
 - **Busca global** no topo, em todas as colunas visíveis, sem diferenciar
   maiúsculas nem acentos ("sao" acha "São").
@@ -20,6 +20,22 @@ os recursos de lá serão trazidos aos poucos, escolhidos um a um.
 - **Linha clicável** (mouse, Enter ou Espaço), **filtros extras** ao lado da
   busca, **botões extras** na barra e **linha de totais** no rodapé.
 - **Cores por parâmetro** (padrão: tons de `#123F36`).
+- Opcionais, desligados por padrão (v0.2.0):
+  - **Seleção de linhas** (`enableRowSelection`): caixa em cada linha e,
+    no cabeçalho, uma caixa que marca ou desmarca **todas as linhas
+    visíveis** (as da página atual, já filtradas pela busca). Fica
+    "parcial" quando só algumas estão marcadas. O rodapé mostra "N
+    selecionadas" e "Limpar seleção".
+  - **Redimensionar colunas** (`enableColumnResizing`): arrastar a borda
+    direita do cabeçalho, ou setas ←/→ com a alça em foco; duplo clique
+    volta ao `size`.
+  - **Reordenar colunas** (`enableColumnOrdering`): arrastar a alça ⋮⋮ do
+    cabeçalho, ou setas ←/→ com a alça em foco; "Restaurar ordem das
+    colunas" no menu Colunas.
+  - **Layout salvo** (`layoutSalvo` + `onLayoutChange`): a tabela entrega
+    num JSON a ordenação, a ordem, as larguras e as colunas visíveis, 3 s
+    depois da última mudança, para você gravar no banco; e abre do jeito
+    salvo.
 
 ## Requisitos
 
@@ -36,18 +52,18 @@ versão quando você troca a tag no `package.json`; atualizações na tabela nã
 entram sozinhas.
 
 ```bash
-npm install github:lucianozx/tailwind-react-table#v0.1.0 @tanstack/react-table@^8.20
+npm install github:lucianozx/tailwind-react-table#v0.2.0 @tanstack/react-table@^8.20
 ```
 
 No `package.json` do projeto fica assim:
 
 ```json
 "dependencies": {
-  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.1.0"
+  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.2.0"
 }
 ```
 
-Para atualizar: troque `#v0.1.0` pela tag nova e rode `npm install`.
+Para atualizar: troque `#v0.2.0` pela tag nova e rode `npm install`.
 
 > Repositório privado: quem instala (sua máquina, o servidor de build, o CI)
 > precisa ter acesso a ele no GitHub (chave SSH ou token). Quando o
@@ -160,6 +176,117 @@ valores padrão.
 | `rodapeTotais` | `ReactNode` | — | Linha de totais no rodapé |
 | `cores` | `Partial<CoresTabela>` | tons de `#123F36` | Cores (ver acima) |
 | `className` | `string` | — | Classes extras no contêiner |
+| `enableRowSelection` | `boolean \| (linha) => boolean` | `false` | Caixas de seleção; a função libera só algumas linhas |
+| `onSelecaoChange` | `(linhas: T[]) => void` | — | Recebe todas as linhas selecionadas a cada mudança |
+| `enableColumnResizing` | `boolean` | `false` | Redimensionar colunas arrastando a borda do cabeçalho |
+| `enableColumnOrdering` | `boolean` | `false` | Reordenar colunas arrastando a alça do cabeçalho |
+| `layoutSalvo` | `LayoutTabela \| null` | — | JSON gravado antes: a tabela abre com esse layout |
+| `onLayoutChange` | `(layout: LayoutTabela) => void \| Promise` | — | Recebe o layout para gravar, depois da espera |
+| `atrasoLayoutMs` | `number` | `3000` | Espera sem mudanças antes do `onLayoutChange` |
+
+### Seleção, largura e ordem das colunas
+
+```tsx
+const [selecionados, setSelecionados] = useState<Pedido[]>([]);
+
+<DataTable
+  columns={colunas}
+  data={pedidos}
+  getRowId={(p) => p.id}          // recomendado: a seleção é guardada pelo id
+  enableRowSelection={(p) => p.status !== "faturado"}
+  onSelecaoChange={setSelecionados}
+  enableColumnResizing
+  enableColumnOrdering
+  toolbarActions={
+    <button disabled={selecionados.length === 0}>Faturar {selecionados.length}</button>
+  }
+/>
+```
+
+- A caixa do cabeçalho age só sobre as linhas **visíveis**. O que foi
+  marcado em outras páginas ou antes de uma busca continua marcado.
+- Clicar na caixa (ou teclar Espaço nela) não dispara o `onRowClick`.
+- Com `enableColumnResizing`, a tabela passa a ter layout fixo: cada coluna
+  fica exatamente com a largura dela (`size`, padrão 150px; mínimo 60px,
+  ou o `minSize` da coluna). A sobra vai para a coluna `elastica`, se
+  houver (ela não tem alça); se não houver, vai para um espaço vazio no fim
+  da tabela.
+- Sem `onLayoutChange`, a largura e a ordem escolhidas valem só enquanto a
+  tela estiver aberta. Para guardá-las, veja a seção abaixo.
+
+### Layout salvo (autosave)
+
+A tabela avisa quando o usuário muda a **ordenação**, a **ordem**, a
+**largura** ou as **colunas visíveis**. Ela espera 3 segundos sem nenhuma
+mudança e chama `onLayoutChange` uma vez, com tudo junto:
+
+```json
+{
+  "versao": 1,
+  "ordenacao": [{ "id": "cidade", "desc": false }],
+  "ordemColunas": ["cidade", "codigo", "nome"],
+  "larguras": { "codigo": 90 },
+  "colunasVisiveis": { "telefone": false }
+}
+```
+
+O JSON guarda só o que difere do padrão: ordem igual à das `columns` vira
+`[]`, e só aparecem as larguras mudadas e as colunas com visibilidade fora
+do padrão. Para abrir a tela como o usuário deixou, devolva o JSON em
+`layoutSalvo`:
+
+```tsx
+// página (Server Component): busca o layout do usuário logado
+const layout = await buscarLayout(usuario.id, "lista-clientes");
+return <ListaClientes layout={layout} />;
+
+// componente cliente
+"use client";
+import { DataTable, type LayoutTabela } from "tailwind-react-table";
+import { salvarLayout } from "./actions"; // server action
+
+<DataTable
+  columns={colunas}
+  data={clientes}
+  enableColumnResizing
+  enableColumnOrdering
+  layoutSalvo={layout}
+  onLayoutChange={(l) => salvarLayout("lista-clientes", l)}
+/>
+```
+
+Como funciona:
+- **Espera (debounce):** cada mudança reinicia a contagem. Arrastar uma
+  borda, mover duas colunas e ordenar, tudo dentro do prazo, gera **uma**
+  gravação. Mudar e desfazer dentro do prazo não grava nada. Abrir a tela
+  também não grava.
+- **Saída da tela:** ao trocar de página no app (o componente desmonta) ou
+  ao fechar a aba, o que estava esperando é gravado na hora. Ao fechar a
+  aba, o navegador pode cancelar uma requisição em andamento; se isso
+  importar, use `fetch(..., { keepalive: true })` no seu callback.
+- **JSON antigo ou inválido:** o `layoutSalvo` é validado contra as
+  colunas atuais. Coluna que não existe mais é ignorada e não atrapalha as
+  outras. Coluna nova entra no lugar padrão (ao lado da vizinha original),
+  com largura e visibilidade padrão. Valor de tipo errado é descartado,
+  largura fica entre o mínimo e o máximo (teto de 4000px), e um JSON
+  quebrado abre a tabela no padrão, sem erro.
+- **Recursos desligados:** com `enableColumnOrdering`,
+  `enableColumnResizing` ou `enableColumnVisibility` desligados, a parte
+  correspondente do JSON é ignorada (uma coluna oculta no JSON não fica
+  presa escondida sem o menu para mostrá-la).
+- **Erros:** se o callback lançar erro ou a Promise falhar, a tabela
+  registra no console (`[DataTable] Falha ao salvar o layout`) e continua
+  funcionando; a próxima mudança tenta de novo.
+- **JSON que chega depois** (buscado no cliente): é aplicado uma vez,
+  quando chega, desde que o usuário ainda não tenha mexido na tabela.
+  Assim uma resposta atrasada não desfaz uma mudança recente. Para trocar
+  o layout de uma tabela já aberta, mude a `key` do componente.
+
+**No servidor** (é responsabilidade do projeto): grave o layout por
+usuário e por tabela (ex.: chave `usuarioId + "lista-clientes"`), pegue o
+usuário da sessão e não do corpo da requisição, e recuse JSON grande
+demais (um layout normal tem menos de 2 KB). A tabela valida o que lê,
+mas o banco não deve aceitar qualquer coisa.
 
 ### Opções por coluna (`meta`)
 

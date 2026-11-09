@@ -8,14 +8,18 @@ import {
   useReactTable,
   type Column,
   type ColumnDef,
+  type ColumnOrderState,
+  type ColumnSizingState,
   type Row,
   type RowData,
+  type RowSelectionState,
   type SortingState,
   type Table as TabelaTanstack,
   type VisibilityState,
 } from "@tanstack/react-table";
 import {
   IconeAnterior,
+  IconeArrastar,
   IconeBusca,
   IconeColunas,
   IconeFechar,
@@ -27,6 +31,8 @@ import {
   IconeUltima,
 } from "./icones";
 import { variaveisDeCor, type CoresTabela } from "./cores";
+import { colunasFolha, estadoDoLayout, type LayoutTabela } from "./layout";
+import { useLayoutSalvo } from "./useLayoutSalvo";
 
 /*
  * DataTable — tabela de dados sobre @tanstack/react-table (headless), com
@@ -38,7 +44,10 @@ import { variaveisDeCor, type CoresTabela } from "./cores";
  *     Shift+clique acumula, com o índice aparecendo ao lado da seta);
  *   - paginação no rodapé no mesmo formato do Material React Table ("Linhas por página",
  *     "1–25 de 137", primeira/anterior/próxima/última);
- *   - menu de mostrar/ocultar colunas.
+ *   - menu de mostrar/ocultar colunas;
+ *   - opcionais (desligados por padrão): seleção de linhas com caixas de
+ *     marcação, redimensionar colunas arrastando a borda do cabeçalho e
+ *     reordenar colunas arrastando a alça (drag-and-drop nativo do HTML).
  *
  * Tudo client-side: a página busca as linhas no servidor e entrega prontas.
  */
@@ -122,6 +131,28 @@ const ALINHAMENTO = {
   right: "text-right",
 } as const;
 
+/** Largura da coluna das caixas de marcação (seleção de linhas). */
+const LARGURA_SELECAO = 44;
+/** Menor largura que o redimensionamento permite. */
+const LARGURA_MINIMA_COLUNA = 60;
+/** Quanto as setas do teclado aumentam/diminuem a coluna na alça de largura. */
+const PASSO_TECLADO = 10;
+
+/**
+ * Move a coluna `origem` para a posição de `destino`. Indo para a direita ela
+ * fica depois do destino; indo para a esquerda, antes — o mesmo lado que o
+ * indicador de soltura mostra no cabeçalho.
+ */
+function moverNaOrdem(ordem: string[], origem: string, destino: string): string[] {
+  const de = ordem.indexOf(origem);
+  const para = ordem.indexOf(destino);
+  if (de < 0 || para < 0 || de === para) return ordem;
+  const nova = [...ordem];
+  nova.splice(de, 1);
+  nova.splice(para, 0, origem);
+  return nova;
+}
+
 export interface DataTableProps<TData extends RowData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
@@ -152,6 +183,64 @@ export interface DataTableProps<TData extends RowData, TValue> {
    */
   cores?: Partial<CoresTabela>;
   className?: string;
+  /**
+   * Caixas de marcação para selecionar linhas. A caixa do cabeçalho marca ou
+   * desmarca todas as linhas **visíveis** (as da página atual, já filtradas).
+   * A seleção continua ao trocar de página ou de busca. Aceita uma função
+   * para liberar só algumas linhas (as outras ficam com a caixa desativada).
+   * Padrão: `false`.
+   */
+  enableRowSelection?: boolean | ((linha: TData) => boolean);
+  /** Chamado a cada mudança na seleção, com todas as linhas selecionadas. */
+  onSelecaoChange?: (linhas: TData[]) => void;
+  /**
+   * Redimensionar colunas arrastando a borda direita do cabeçalho (ou com as
+   * setas ←/→ do teclado na alça). Duplo clique na alça volta ao `size`
+   * original. Padrão: `false`.
+   */
+  enableColumnResizing?: boolean;
+  /**
+   * Reordenar colunas arrastando a alça (⋮⋮) do cabeçalho, ou com as setas
+   * ←/→ do teclado com a alça em foco. O menu de colunas ganha "Restaurar
+   * ordem". Padrão: `false`.
+   */
+  enableColumnOrdering?: boolean;
+  /**
+   * Layout salvo (o JSON que o `onLayoutChange` entregou antes), para abrir
+   * a tabela como o usuário deixou. É validado: coluna que não existe mais é
+   * ignorada, coluna nova e valor inválido ficam com o padrão. Lido na
+   * montagem; se chegar depois (busca no cliente), é aplicado uma vez, desde
+   * que o usuário ainda não tenha mexido. Para trocar depois, mude a `key`.
+   */
+  layoutSalvo?: LayoutTabela | Record<string, unknown> | null;
+  /**
+   * Chamado com o layout (ordenação, ordem, larguras e colunas visíveis)
+   * depois de `atrasoLayoutMs` sem nenhuma mudança. Pode devolver Promise;
+   * erro vai para o console e não quebra a tabela. Grava na hora o que
+   * estiver esperando ao sair da tela ou fechar a aba.
+   */
+  onLayoutChange?: (layout: LayoutTabela) => void | Promise<unknown>;
+  /** Espera, em ms, sem mudanças antes de chamar `onLayoutChange`. Padrão: 3000. */
+  atrasoLayoutMs?: number;
+}
+
+/** Caixa de marcação com suporte ao estado "parcial" (indeterminate). */
+function CaixaMarcacao({
+  indeterminada = false,
+  ...props
+}: React.InputHTMLAttributes<HTMLInputElement> & { indeterminada?: boolean }) {
+  const ref = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminada;
+  }, [indeterminada]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      className="size-4 cursor-pointer align-middle accent-(--trt-primaria) focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria) disabled:cursor-not-allowed disabled:opacity-40"
+      {...props}
+    />
+  );
 }
 
 export function DataTable<TData extends RowData, TValue>({
@@ -173,12 +262,66 @@ export function DataTable<TData extends RowData, TValue>({
   rodapeTotais,
   cores,
   className = "",
+  enableRowSelection = false,
+  onSelecaoChange,
+  enableColumnResizing = false,
+  enableColumnOrdering = false,
+  layoutSalvo,
+  onLayoutChange,
+  atrasoLayoutMs = 3000,
 }: DataTableProps<TData, TValue>) {
-  const [sorting, setSorting] = React.useState<SortingState>(initialSorting);
+  // Valida o JSON salvo contra as colunas atuais (coluna removida é
+  // ignorada; coluna nova fica com o padrão).
+  const infoColunas = colunasFolha(columns, LARGURA_MINIMA_COLUNA);
+  const calcularLayout = (bruto: unknown) =>
+    estadoDoLayout(
+      bruto,
+      infoColunas,
+      {
+        sorting: initialSorting,
+        columnOrder: [],
+        columnSizing: {},
+        columnVisibility: initialColumnVisibility,
+      },
+      {
+        ocultar: enableColumnVisibility,
+        reordenar: enableColumnOrdering,
+        redimensionar: enableColumnResizing,
+      },
+    );
+  const [estadoInicial] = React.useState(() => calcularLayout(layoutSalvo));
+
+  const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
+  const [columnSizing, setColumnSizing] = React.useState<ColumnSizingState>(
+    estadoInicial.columnSizing,
+  );
+  const [columnOrder, setColumnOrder] = React.useState<ColumnOrderState>(
+    estadoInicial.columnOrder,
+  );
+  // Reordenação por arrastar: coluna sendo arrastada e coluna sob o mouse.
+  const [arrastando, setArrastando] = React.useState<string | null>(null);
+  const [alvoSoltura, setAlvoSoltura] = React.useState<string | null>(null);
+  const raizRef = React.useRef<HTMLDivElement>(null);
+  const [sorting, setSorting] = React.useState<SortingState>(estadoInicial.sorting);
   const [globalFilter, setGlobalFilter] = React.useState("");
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>(
-    initialColumnVisibility,
+    estadoInicial.columnVisibility,
   );
+
+  useLayoutSalvo({
+    estado: { sorting, columnOrder, columnSizing, columnVisibility },
+    aplicarEstado: (e) => {
+      setSorting(e.sorting);
+      setColumnOrder(e.columnOrder);
+      setColumnSizing(e.columnSizing);
+      setColumnVisibility(e.columnVisibility);
+    },
+    layoutSalvo,
+    calcular: calcularLayout,
+    padrao: { ids: infoColunas.map((c) => c.id), visibilidade: initialColumnVisibility },
+    onLayoutChange,
+    atrasoMs: atrasoLayoutMs,
+  });
   const [pagination, setPagination] = React.useState({
     pageIndex: 0,
     pageSize: initialPageSize,
@@ -191,7 +334,15 @@ export function DataTable<TData extends RowData, TValue>({
   const table = useReactTable({
     data,
     columns,
-    state: { sorting, globalFilter, columnVisibility, pagination },
+    state: {
+      sorting,
+      globalFilter,
+      columnVisibility,
+      pagination,
+      rowSelection,
+      columnSizing,
+      columnOrder,
+    },
     getRowId: getRowId ? (row) => getRowId(row) : undefined,
     globalFilterFn: filtroGlobal,
     // Por padrão o TanStack só deixa entrar no filtro global as colunas cujo
@@ -209,6 +360,13 @@ export function DataTable<TData extends RowData, TValue>({
     onSortingChange: setSorting,
     onColumnVisibilityChange: setColumnVisibility,
     onPaginationChange: setPagination,
+    onRowSelectionChange: (updater) => {
+      const nova = typeof updater === "function" ? updater(rowSelection) : updater;
+      setRowSelection(nova);
+      avisarSelecao(nova);
+    },
+    onColumnSizingChange: setColumnSizing,
+    onColumnOrderChange: setColumnOrder,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -216,23 +374,70 @@ export function DataTable<TData extends RowData, TValue>({
     enableGlobalFilter,
     enableHiding: enableColumnVisibility,
     enableMultiSort: true,
+    enableRowSelection:
+      typeof enableRowSelection === "function"
+        ? (row) => enableRowSelection(row.original)
+        : enableRowSelection,
+    enableMultiRowSelection: true,
+    enableColumnResizing,
+    // "onChange": a coluna acompanha o mouse enquanto arrasta.
+    columnResizeMode: "onChange",
+    defaultColumn: enableColumnResizing ? { minSize: LARGURA_MINIMA_COLUNA } : undefined,
   });
+
+  function avisarSelecao(selecao: RowSelectionState): void {
+    if (!onSelecaoChange) return;
+    const porId = table.getCoreRowModel().rowsById;
+    const linhas: TData[] = [];
+    for (const [id, marcada] of Object.entries(selecao)) {
+      const linha = porId[id];
+      if (marcada && linha) linhas.push(linha.original);
+    }
+    onSelecaoChange(linhas);
+  }
+
+  /** Move a coluna e devolve o foco à alça dela (o React move o nó no DOM). */
+  function moverColuna(origem: string, destino: string, focar = false): void {
+    const ordemAtual = table.getAllLeafColumns().map((c) => c.id);
+    table.setColumnOrder(moverNaOrdem(ordemAtual, origem, destino));
+    if (focar) {
+      requestAnimationFrame(() => {
+        raizRef.current
+          ?.querySelector<HTMLElement>(`[data-trt-mover="${CSS.escape(origem)}"]`)
+          ?.focus();
+      });
+    }
+  }
 
   const totalFiltrado = table.getFilteredRowModel().rows.length;
   const totalBruto = data.length;
   const primeira = totalFiltrado === 0 ? 0 : pagination.pageIndex * pagination.pageSize + 1;
   const ultima = Math.min((pagination.pageIndex + 1) * pagination.pageSize, totalFiltrado);
-  const colunasVisiveis = table.getVisibleLeafColumns().length;
+  const temSelecao = enableRowSelection !== false;
+  const qtdSelecionadas = temSelecao ? table.getSelectedRowModel().rows.length : 0;
   // Com coluna elástica: layout fixo (larguras exatas) e largura mínima da
   // tabela = soma dos `size` — abaixo disso, rola na horizontal.
   const temElastica = table.getVisibleLeafColumns().some((c) => c.columnDef.meta?.elastica);
-  const larguraMinima = temElastica
-    ? table.getVisibleLeafColumns().reduce((soma, c) => soma + (c.columnDef.size ?? 150), 0)
-    : undefined;
+  // Redimensionando sem coluna elástica, uma coluna vazia no fim fica com a
+  // sobra. Sem ela, o layout fixo repartiria a sobra entre todas as colunas e
+  // a borda não acompanharia o mouse.
+  const temPreenchimento = enableColumnResizing && !temElastica;
+  const larguraDaColuna = (c: Column<TData, unknown>) =>
+    enableColumnResizing ? c.getSize() : (c.columnDef.size ?? 150);
+  const larguraMinima =
+    temElastica || enableColumnResizing
+      ? table.getVisibleLeafColumns().reduce((soma, c) => soma + larguraDaColuna(c), 0) +
+        (temSelecao ? LARGURA_SELECAO : 0)
+      : undefined;
+  const colunasVisiveis =
+    table.getVisibleLeafColumns().length + (temSelecao ? 1 : 0) + (temPreenchimento ? 1 : 0);
   const multiOrdenacao = sorting.length > 1;
+  const ordemVisivel = table.getVisibleLeafColumns().map((c) => c.id);
+  const qtdGruposCabecalho = table.getHeaderGroups().length;
 
   return (
     <div
+      ref={raizRef}
       style={variaveisDeCor(cores)}
       className={`overflow-hidden rounded-2xl border border-(--trt-borda) bg-(--trt-fundo) text-(--trt-texto) shadow-sm ${className}`}
     >
@@ -271,7 +476,16 @@ export function DataTable<TData extends RowData, TValue>({
 
           <div className="flex items-center gap-2">
             {toolbarActions}
-            {enableColumnVisibility && <MenuColunas table={table} />}
+            {enableColumnVisibility && (
+              <MenuColunas
+                table={table}
+                onRestaurarOrdem={
+                  enableColumnOrdering && columnOrder.length > 0
+                    ? () => table.resetColumnOrder(true)
+                    : undefined
+                }
+              />
+            )}
           </div>
         </div>
       )}
@@ -279,34 +493,58 @@ export function DataTable<TData extends RowData, TValue>({
       {/* ── Tabela ── */}
       <div className="overflow-x-auto">
         <table
-          className={`w-full border-collapse text-sm ${temElastica ? "table-fixed" : ""}`}
+          className={`w-full border-collapse text-sm ${temElastica || enableColumnResizing ? "table-fixed" : ""} ${
+            table.getState().columnSizingInfo.isResizingColumn ? "cursor-col-resize select-none" : ""
+          }`}
           style={larguraMinima ? { minWidth: larguraMinima } : undefined}
         >
           <thead className="bg-(--trt-fundo-cabecalho)">
-            {table.getHeaderGroups().map((headerGroup) => (
+            {table.getHeaderGroups().map((headerGroup, indiceGrupo) => (
               <tr key={headerGroup.id}>
+                {temSelecao && indiceGrupo === 0 && (
+                  <th
+                    scope="col"
+                    rowSpan={qtdGruposCabecalho}
+                    style={{ width: LARGURA_SELECAO }}
+                    className="px-3 py-2.5 text-center"
+                  >
+                    {/* Marca/desmarca só as linhas visíveis: as da página atual, já filtradas. */}
+                    <CaixaMarcacao
+                      checked={table.getIsAllPageRowsSelected()}
+                      indeterminada={table.getIsSomePageRowsSelected()}
+                      onChange={table.getToggleAllPageRowsSelectedHandler()}
+                      disabled={table.getRowModel().rows.length === 0}
+                      aria-label="Selecionar todas as linhas visíveis"
+                      title="Selecionar todas as linhas visíveis"
+                    />
+                  </th>
+                )}
                 {headerGroup.headers.map((header) => {
                   const { column } = header;
                   const align = column.columnDef.meta?.align ?? "left";
                   const ordenacao = column.getIsSorted();
+                  const elastica = column.columnDef.meta?.elastica;
                   // A elástica fica sem largura: o layout fixo dá a ela a sobra.
-                  const largura = column.columnDef.meta?.elastica ? undefined : column.columnDef.size;
+                  const largura = elastica
+                    ? undefined
+                    : enableColumnResizing
+                      ? header.getSize()
+                      : column.columnDef.size;
+                  const rotulo = rotuloDaColuna(column);
+                  // A elástica não tem alça: a largura dela é a sobra da tabela.
+                  const podeRedimensionar =
+                    enableColumnResizing && !elastica && !header.isPlaceholder && column.getCanResize();
+                  const podeMover =
+                    enableColumnOrdering && !header.isPlaceholder && header.subHeaders.length === 0;
+                  // Linha vertical do lado em que a coluna arrastada vai entrar.
+                  const indicadorSoltura =
+                    arrastando && arrastando !== column.id && alvoSoltura === column.id
+                      ? ordemVisivel.indexOf(arrastando) < ordemVisivel.indexOf(column.id)
+                        ? "shadow-[inset_-3px_0_0_var(--trt-primaria)]"
+                        : "shadow-[inset_3px_0_0_var(--trt-primaria)]"
+                      : "";
 
-                  return (
-                    <th
-                      key={header.id}
-                      scope="col"
-                      style={largura ? { width: largura } : undefined}
-                      aria-sort={
-                        ordenacao === "asc"
-                          ? "ascending"
-                          : ordenacao === "desc"
-                            ? "descending"
-                            : undefined
-                      }
-                      className={`px-4 py-2.5 font-semibold whitespace-nowrap text-(--trt-texto) ${ALINHAMENTO[align]}`}
-                    >
-                      {header.isPlaceholder ? null : column.getCanSort() ? (
+                  const conteudo = header.isPlaceholder ? null : column.getCanSort() ? (
                         <button
                           type="button"
                           onClick={column.getToggleSortingHandler()}
@@ -335,10 +573,142 @@ export function DataTable<TData extends RowData, TValue>({
                         </button>
                       ) : (
                         flexRender(column.columnDef.header, header.getContext())
+                      );
+
+                  return (
+                    <th
+                      key={header.id}
+                      scope="col"
+                      colSpan={header.colSpan > 1 ? header.colSpan : undefined}
+                      style={largura ? { width: largura } : undefined}
+                      aria-sort={
+                        ordenacao === "asc"
+                          ? "ascending"
+                          : ordenacao === "desc"
+                            ? "descending"
+                            : undefined
+                      }
+                      onDragOver={
+                        podeMover
+                          ? (e) => {
+                              if (!arrastando || arrastando === column.id) return;
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = "move";
+                              if (alvoSoltura !== column.id) setAlvoSoltura(column.id);
+                            }
+                          : undefined
+                      }
+                      onDrop={
+                        podeMover
+                          ? (e) => {
+                              e.preventDefault();
+                              if (arrastando && arrastando !== column.id) {
+                                moverColuna(arrastando, column.id);
+                              }
+                              setArrastando(null);
+                              setAlvoSoltura(null);
+                            }
+                          : undefined
+                      }
+                      className={`px-4 py-2.5 font-semibold whitespace-nowrap text-(--trt-texto) ${ALINHAMENTO[align]} ${
+                        podeRedimensionar ? "relative" : ""
+                      } ${enableColumnResizing ? "overflow-hidden" : ""} ${
+                        arrastando === column.id ? "opacity-50" : ""
+                      } ${indicadorSoltura}`}
+                    >
+                      {podeMover ? (
+                        <div
+                          className={`flex min-w-0 items-center gap-1 ${
+                            align === "right"
+                              ? "justify-end"
+                              : align === "center"
+                                ? "justify-center"
+                                : ""
+                          }`}
+                        >
+                          {/* span e não button: o Firefox não inicia o arrasto a partir de <button>. */}
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            draggable
+                            data-trt-mover={column.id}
+                            aria-label={`Mover a coluna ${rotulo} (setas esquerda e direita)`}
+                            title="Arraste para reordenar (ou use as setas ← →)"
+                            onDragStart={(e) => {
+                              e.dataTransfer.effectAllowed = "move";
+                              e.dataTransfer.setData("text/plain", column.id);
+                              const th = e.currentTarget.closest("th");
+                              if (th) e.dataTransfer.setDragImage(th, 16, 16);
+                              setArrastando(column.id);
+                            }}
+                            onDragEnd={() => {
+                              setArrastando(null);
+                              setAlvoSoltura(null);
+                            }}
+                            onKeyDown={(e) => {
+                              const i = ordemVisivel.indexOf(column.id);
+                              const vizinho =
+                                e.key === "ArrowLeft"
+                                  ? ordemVisivel[i - 1]
+                                  : e.key === "ArrowRight"
+                                    ? ordemVisivel[i + 1]
+                                    : undefined;
+                              if (vizinho) {
+                                e.preventDefault();
+                                moverColuna(column.id, vizinho, true);
+                              }
+                            }}
+                            className="-ml-1.5 shrink-0 cursor-grab rounded p-0.5 text-(--trt-texto)/35 transition-colors hover:text-(--trt-texto)/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria) active:cursor-grabbing"
+                          >
+                            <IconeArrastar className="size-3.5" />
+                          </span>
+                          {conteudo}
+                        </div>
+                      ) : (
+                        conteudo
+                      )}
+
+                      {podeRedimensionar && (
+                        <div
+                          role="separator"
+                          aria-orientation="vertical"
+                          aria-label={`Largura da coluna ${rotulo} (setas esquerda e direita)`}
+                          aria-valuenow={header.getSize()}
+                          aria-valuemin={column.columnDef.minSize ?? LARGURA_MINIMA_COLUNA}
+                          tabIndex={0}
+                          title="Arraste para mudar a largura (duplo clique volta ao padrão)"
+                          onMouseDown={header.getResizeHandler()}
+                          onTouchStart={header.getResizeHandler()}
+                          onDoubleClick={() => column.resetSize()}
+                          onKeyDown={(e) => {
+                            const delta =
+                              e.key === "ArrowLeft"
+                                ? -PASSO_TECLADO
+                                : e.key === "ArrowRight"
+                                  ? PASSO_TECLADO
+                                  : 0;
+                            if (!delta) return;
+                            e.preventDefault();
+                            const minimo = column.columnDef.minSize ?? LARGURA_MINIMA_COLUNA;
+                            const maximo = column.columnDef.maxSize ?? Number.MAX_SAFE_INTEGER;
+                            const nova = Math.min(maximo, Math.max(minimo, column.getSize() + delta));
+                            table.setColumnSizing((s) => ({ ...s, [column.id]: nova }));
+                          }}
+                          className="group/alca absolute top-0 right-0 z-10 flex h-full w-2.5 cursor-col-resize touch-none justify-end select-none focus:outline-none"
+                        >
+                          <span
+                            className={`h-full w-0.5 transition-colors group-hover/alca:bg-(--trt-primaria) group-focus-visible/alca:bg-(--trt-primaria) ${
+                              column.getIsResizing() ? "bg-(--trt-primaria)" : "bg-(--trt-borda)"
+                            }`}
+                          />
+                        </div>
                       )}
                     </th>
                   );
                 })}
+                {temPreenchimento && indiceGrupo === 0 && (
+                  <th aria-hidden="true" rowSpan={qtdGruposCabecalho} className="p-0" />
+                )}
               </tr>
             ))}
           </thead>
@@ -371,12 +741,34 @@ export function DataTable<TData extends RowData, TValue>({
                       : undefined
                   }
                   tabIndex={onRowClick ? 0 : undefined}
+                  aria-selected={temSelecao ? row.getIsSelected() : undefined}
                   className={`border-t border-(--trt-borda) transition-colors ${
+                    temSelecao && row.getIsSelected() ? "bg-(--trt-primaria)/10" : ""
+                  } ${
                     onRowClick
                       ? "cursor-pointer hover:bg-(--trt-fundo-cabecalho) focus:bg-(--trt-fundo-cabecalho) focus:outline-none"
                       : "hover:bg-(--trt-fundo-cabecalho)/60"
                   } ${rowClassName?.(row.original) ?? ""}`}
                 >
+                  {temSelecao && (
+                    <td
+                      className="px-3 py-2.5 text-center"
+                      // A célula da caixa não dispara o onRowClick: clicar nela
+                      // (ou teclar Espaço na caixa) só marca/desmarca a linha.
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (e.target === e.currentTarget && row.getCanSelect()) row.toggleSelected();
+                      }}
+                      onKeyDown={(e) => e.stopPropagation()}
+                    >
+                      <CaixaMarcacao
+                        checked={row.getIsSelected()}
+                        disabled={!row.getCanSelect()}
+                        onChange={row.getToggleSelectedHandler()}
+                        aria-label="Selecionar linha"
+                      />
+                    </td>
+                  )}
                   {row.getVisibleCells().map((cell) => {
                     const meta = cell.column.columnDef.meta;
                     const valor = cell.getValue();
@@ -402,6 +794,7 @@ export function DataTable<TData extends RowData, TValue>({
                       </td>
                     );
                   })}
+                  {temPreenchimento && <td aria-hidden="true" className="p-0" />}
                 </tr>
               ))
             )}
@@ -409,7 +802,7 @@ export function DataTable<TData extends RowData, TValue>({
           {rodapeTotais && (
             <tfoot className="border-t-2 border-(--trt-borda) bg-(--trt-fundo-cabecalho)/50">
               <tr>
-                <td colSpan={table.getVisibleLeafColumns().length} className="px-4 py-2.5 text-right text-sm">
+                <td colSpan={colunasVisiveis} className="px-4 py-2.5 text-right text-sm">
                   {rodapeTotais}
                 </td>
               </tr>
@@ -420,6 +813,20 @@ export function DataTable<TData extends RowData, TValue>({
 
       {/* ── Rodapé: paginação ── */}
       <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-2 border-t border-(--trt-borda) px-4 py-2.5 text-sm text-(--trt-texto)/70">
+        {qtdSelecionadas > 0 && (
+          <div className="mr-auto flex items-center gap-2" aria-live="polite">
+            <span className="font-medium whitespace-nowrap text-(--trt-primaria)">
+              {qtdSelecionadas === 1 ? "1 selecionada" : `${qtdSelecionadas} selecionadas`}
+            </span>
+            <button
+              type="button"
+              onClick={() => table.resetRowSelection(true)}
+              className="rounded-md px-2 py-1 text-xs font-medium text-(--trt-texto)/70 transition-colors hover:bg-(--trt-fundo-cabecalho) hover:text-(--trt-texto) focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria)"
+            >
+              Limpar seleção
+            </button>
+          </div>
+        )}
         <label className="flex items-center gap-2">
           <span className="whitespace-nowrap">Linhas por página</span>
           <select
@@ -499,8 +906,11 @@ function BotaoPagina({
 /** Menu de mostrar/ocultar colunas. */
 function MenuColunas<TData extends RowData>({
   table,
+  onRestaurarOrdem,
 }: {
   table: TabelaTanstack<TData>;
+  /** Só vem quando a reordenação está ligada e a ordem foi mudada. */
+  onRestaurarOrdem?: () => void;
 }) {
   const [aberto, setAberto] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -585,6 +995,18 @@ function MenuColunas<TData extends RowData>({
               </li>
             ))}
           </ul>
+
+          {onRestaurarOrdem && (
+            <div className="mt-1 border-t border-(--trt-borda) pt-2">
+              <button
+                type="button"
+                onClick={onRestaurarOrdem}
+                className="w-full rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)"
+              >
+                Restaurar ordem das colunas
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

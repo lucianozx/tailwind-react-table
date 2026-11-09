@@ -1,0 +1,219 @@
+import type {
+  ColumnDef,
+  ColumnOrderState,
+  ColumnSizingState,
+  RowData,
+  SortingState,
+  VisibilityState,
+} from "@tanstack/react-table";
+
+/**
+ * Layout da tabela que o usuário montou: ordenação, ordem, largura e
+ * visibilidade das colunas. É o JSON que `onLayoutChange` entrega para ser
+ * gravado e que volta em `layoutSalvo`.
+ */
+export interface LayoutTabela {
+  /** Versão do formato, para migrar no futuro sem quebrar o que está salvo. */
+  versao: 1;
+  /** Colunas ordenadas, na ordem de prioridade. */
+  ordenacao: { id: string; desc: boolean }[];
+  /** Ordem das colunas por id. Vazio = ordem das `columns`. */
+  ordemColunas: string[];
+  /** Largura em px por id de coluna (só as que o usuário mudou). */
+  larguras: Record<string, number>;
+  /** `false` = coluna oculta. Coluna ausente segue o padrão. */
+  colunasVisiveis: Record<string, boolean>;
+}
+
+/** Estado da tabela que o layout controla. */
+export interface EstadoLayout {
+  sorting: SortingState;
+  columnOrder: ColumnOrderState;
+  columnSizing: ColumnSizingState;
+  columnVisibility: VisibilityState;
+}
+
+/** O que cada coluna aceita, para validar o JSON salvo. */
+interface InfoColuna {
+  id: string;
+  podeOrdenar: boolean;
+  podeOcultar: boolean;
+  larguraMinima: number;
+  larguraMaxima: number;
+}
+
+/** Teto de largura mesmo sem `maxSize`: um JSON adulterado não estica a tabela ao infinito. */
+const LARGURA_TETO = 4000;
+
+const ehObjeto = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+const temChave = (obj: Record<string, unknown>, chave: string) =>
+  Object.prototype.hasOwnProperty.call(obj, chave);
+
+/**
+ * Colunas folha na ordem padrão, com o id calculado do mesmo jeito que o
+ * TanStack: `id` → `accessorKey` (com "." virando "_") → `header` em texto.
+ */
+export function colunasFolha<TData extends RowData, TValue>(
+  columns: ColumnDef<TData, TValue>[],
+  larguraMinimaPadrao: number,
+): InfoColuna[] {
+  const saida: InfoColuna[] = [];
+  const percorrer = (lista: ColumnDef<TData, TValue>[]) => {
+    for (const def of lista) {
+      const filhas = (def as { columns?: ColumnDef<TData, TValue>[] }).columns;
+      if (filhas?.length) {
+        percorrer(filhas);
+        continue;
+      }
+      const accessorKey = (def as { accessorKey?: unknown }).accessorKey;
+      const id =
+        def.id ??
+        (typeof accessorKey === "string" ? accessorKey.replace(/\./g, "_") : undefined) ??
+        (typeof def.header === "string" ? def.header : undefined);
+      if (!id) continue;
+      const minima = def.minSize ?? larguraMinimaPadrao;
+      saida.push({
+        id,
+        podeOrdenar: def.enableSorting !== false,
+        podeOcultar: def.enableHiding !== false,
+        larguraMinima: minima,
+        larguraMaxima: Math.max(minima, Math.min(def.maxSize ?? LARGURA_TETO, LARGURA_TETO)),
+      });
+    }
+  };
+  percorrer(columns);
+  return saida;
+}
+
+/**
+ * Junta a ordem salva com a ordem atual das colunas: ids que não existem
+ * mais saem, e coluna nova entra logo depois da vizinha que a precede na
+ * ordem padrão (ou no início, se for a primeira).
+ */
+export function mesclarOrdem(salva: string[], padrao: string[]): string[] {
+  const existentes = new Set(padrao);
+  const resultado = [...new Set(salva.filter((id) => existentes.has(id)))];
+  if (resultado.length === 0) return [];
+  padrao.forEach((id, i) => {
+    if (resultado.includes(id)) return;
+    const anterior = padrao[i - 1];
+    const posicao = anterior === undefined ? 0 : resultado.indexOf(anterior) + 1;
+    resultado.splice(posicao, 0, id);
+  });
+  return resultado;
+}
+
+/**
+ * Valida o JSON salvo (vem do banco: pode estar velho, incompleto ou
+ * adulterado) e devolve o estado da tabela. Nunca lança erro: o que não for
+ * válido fica com o padrão. Só usa o que a tabela permite mudar — com o menu
+ * de colunas desligado, por exemplo, uma coluna oculta no JSON não fica
+ * presa escondida.
+ */
+export function estadoDoLayout(
+  bruto: unknown,
+  colunas: InfoColuna[],
+  padrao: EstadoLayout,
+  permitido: { ocultar: boolean; reordenar: boolean; redimensionar: boolean },
+): EstadoLayout {
+  if (!ehObjeto(bruto)) return padrao;
+  const porId = new Map(colunas.map((c) => [c.id, c]));
+
+  // Ordenação: lista salva vazia é escolha do usuário (sem ordem); lista que
+  // ficou vazia porque as colunas sumiram volta para a ordenação padrão.
+  let sorting = padrao.sorting;
+  if (Array.isArray(bruto.ordenacao)) {
+    const vistos = new Set<string>();
+    const validos: SortingState = [];
+    for (const item of bruto.ordenacao) {
+      if (!ehObjeto(item) || typeof item.id !== "string") continue;
+      if (!porId.get(item.id)?.podeOrdenar || vistos.has(item.id)) continue;
+      vistos.add(item.id);
+      validos.push({ id: item.id, desc: item.desc === true });
+    }
+    sorting = validos.length > 0 || bruto.ordenacao.length === 0 ? validos : padrao.sorting;
+  }
+
+  let columnOrder = padrao.columnOrder;
+  if (permitido.reordenar && Array.isArray(bruto.ordemColunas)) {
+    const ids = bruto.ordemColunas.filter((v): v is string => typeof v === "string");
+    columnOrder = mesclarOrdem(
+      ids,
+      colunas.map((c) => c.id),
+    );
+  }
+
+  const columnSizing: ColumnSizingState = { ...padrao.columnSizing };
+  if (permitido.redimensionar && ehObjeto(bruto.larguras)) {
+    for (const c of colunas) {
+      if (!temChave(bruto.larguras, c.id)) continue;
+      const valor = bruto.larguras[c.id];
+      if (typeof valor !== "number" || !Number.isFinite(valor)) continue;
+      columnSizing[c.id] = Math.round(Math.min(c.larguraMaxima, Math.max(c.larguraMinima, valor)));
+    }
+  }
+
+  const columnVisibility: VisibilityState = { ...padrao.columnVisibility };
+  if (permitido.ocultar && ehObjeto(bruto.colunasVisiveis)) {
+    for (const c of colunas) {
+      if (!c.podeOcultar || !temChave(bruto.colunasVisiveis, c.id)) continue;
+      const valor = bruto.colunasVisiveis[c.id];
+      if (typeof valor === "boolean") columnVisibility[c.id] = valor;
+    }
+  }
+
+  return { sorting, columnOrder, columnSizing, columnVisibility };
+}
+
+/** O padrão contra o qual o layout é normalizado. */
+export interface PadraoLayout {
+  /** Ids das colunas folha na ordem das `columns`. */
+  ids: string[];
+  /** `initialColumnVisibility`. */
+  visibilidade: VisibilityState;
+}
+
+/**
+ * Monta o JSON entregue ao `onLayoutChange`, sempre com as mesmas chaves e
+ * só com o que difere do padrão: ordem igual à das `columns` vira `[]` e
+ * coluna com a visibilidade padrão fica de fora. Assim "mudou e desfez" dá
+ * o mesmo JSON de antes (e não grava), e coluna nova num JSON antigo cai no
+ * padrão.
+ */
+export function layoutDoEstado(e: EstadoLayout, padrao: PadraoLayout): LayoutTabela {
+  const larguras: Record<string, number> = {};
+  for (const id of Object.keys(e.columnSizing).sort()) {
+    const valor = e.columnSizing[id];
+    if (typeof valor === "number") larguras[id] = Math.round(valor);
+  }
+
+  const colunasVisiveis: Record<string, boolean> = {};
+  for (const id of Object.keys(e.columnVisibility).sort()) {
+    const visivel = e.columnVisibility[id] !== false;
+    const visivelPadrao = padrao.visibilidade[id] !== false;
+    if (visivel !== visivelPadrao) colunasVisiveis[id] = visivel;
+  }
+
+  const ordem = e.columnOrder.filter((id) => padrao.ids.includes(id));
+  const ordemPadrao = padrao.ids.slice(0, ordem.length);
+  const ehPadrao = ordem.every((id, i) => id === ordemPadrao[i]);
+
+  return {
+    versao: 1,
+    ordenacao: e.sorting.map(({ id, desc }) => ({ id, desc })),
+    ordemColunas: ehPadrao ? [] : ordem,
+    larguras,
+    colunasVisiveis,
+  };
+}
+
+/** JSON.stringify que não lança (objeto circular, BigInt…). */
+export function serializar(valor: unknown): string | null {
+  try {
+    return JSON.stringify(valor) ?? null;
+  } catch {
+    return null;
+  }
+}

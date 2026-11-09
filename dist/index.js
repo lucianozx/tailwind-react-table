@@ -1,7 +1,7 @@
 "use client";
 
 // src/DataTable.tsx
-import * as React from "react";
+import * as React2 from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -60,6 +60,14 @@ var IconeColunas = (p) => /* @__PURE__ */ jsxs(Icone, { ...p, children: [
   /* @__PURE__ */ jsx("path", { d: "M9 3v18" }),
   /* @__PURE__ */ jsx("path", { d: "M15 3v18" })
 ] });
+var IconeArrastar = (p) => /* @__PURE__ */ jsxs(Icone, { ...p, children: [
+  /* @__PURE__ */ jsx("circle", { cx: "9", cy: "12", r: "1" }),
+  /* @__PURE__ */ jsx("circle", { cx: "9", cy: "5", r: "1" }),
+  /* @__PURE__ */ jsx("circle", { cx: "9", cy: "19", r: "1" }),
+  /* @__PURE__ */ jsx("circle", { cx: "15", cy: "12", r: "1" }),
+  /* @__PURE__ */ jsx("circle", { cx: "15", cy: "5", r: "1" }),
+  /* @__PURE__ */ jsx("circle", { cx: "15", cy: "19", r: "1" })
+] });
 
 // src/cores.ts
 var CORES_PADRAO = {
@@ -78,6 +86,192 @@ function variaveisDeCor(cores) {
     "--trt-borda": c.borda,
     "--trt-texto": c.texto
   };
+}
+
+// src/layout.ts
+var LARGURA_TETO = 4e3;
+var ehObjeto = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var temChave = (obj, chave) => Object.prototype.hasOwnProperty.call(obj, chave);
+function colunasFolha(columns, larguraMinimaPadrao) {
+  const saida = [];
+  const percorrer = (lista) => {
+    for (const def of lista) {
+      const filhas = def.columns;
+      if (filhas?.length) {
+        percorrer(filhas);
+        continue;
+      }
+      const accessorKey = def.accessorKey;
+      const id = def.id ?? (typeof accessorKey === "string" ? accessorKey.replace(/\./g, "_") : void 0) ?? (typeof def.header === "string" ? def.header : void 0);
+      if (!id) continue;
+      const minima = def.minSize ?? larguraMinimaPadrao;
+      saida.push({
+        id,
+        podeOrdenar: def.enableSorting !== false,
+        podeOcultar: def.enableHiding !== false,
+        larguraMinima: minima,
+        larguraMaxima: Math.max(minima, Math.min(def.maxSize ?? LARGURA_TETO, LARGURA_TETO))
+      });
+    }
+  };
+  percorrer(columns);
+  return saida;
+}
+function mesclarOrdem(salva, padrao) {
+  const existentes = new Set(padrao);
+  const resultado = [...new Set(salva.filter((id) => existentes.has(id)))];
+  if (resultado.length === 0) return [];
+  padrao.forEach((id, i) => {
+    if (resultado.includes(id)) return;
+    const anterior = padrao[i - 1];
+    const posicao = anterior === void 0 ? 0 : resultado.indexOf(anterior) + 1;
+    resultado.splice(posicao, 0, id);
+  });
+  return resultado;
+}
+function estadoDoLayout(bruto, colunas, padrao, permitido) {
+  if (!ehObjeto(bruto)) return padrao;
+  const porId = new Map(colunas.map((c) => [c.id, c]));
+  let sorting = padrao.sorting;
+  if (Array.isArray(bruto.ordenacao)) {
+    const vistos = /* @__PURE__ */ new Set();
+    const validos = [];
+    for (const item of bruto.ordenacao) {
+      if (!ehObjeto(item) || typeof item.id !== "string") continue;
+      if (!porId.get(item.id)?.podeOrdenar || vistos.has(item.id)) continue;
+      vistos.add(item.id);
+      validos.push({ id: item.id, desc: item.desc === true });
+    }
+    sorting = validos.length > 0 || bruto.ordenacao.length === 0 ? validos : padrao.sorting;
+  }
+  let columnOrder = padrao.columnOrder;
+  if (permitido.reordenar && Array.isArray(bruto.ordemColunas)) {
+    const ids = bruto.ordemColunas.filter((v) => typeof v === "string");
+    columnOrder = mesclarOrdem(
+      ids,
+      colunas.map((c) => c.id)
+    );
+  }
+  const columnSizing = { ...padrao.columnSizing };
+  if (permitido.redimensionar && ehObjeto(bruto.larguras)) {
+    for (const c of colunas) {
+      if (!temChave(bruto.larguras, c.id)) continue;
+      const valor = bruto.larguras[c.id];
+      if (typeof valor !== "number" || !Number.isFinite(valor)) continue;
+      columnSizing[c.id] = Math.round(Math.min(c.larguraMaxima, Math.max(c.larguraMinima, valor)));
+    }
+  }
+  const columnVisibility = { ...padrao.columnVisibility };
+  if (permitido.ocultar && ehObjeto(bruto.colunasVisiveis)) {
+    for (const c of colunas) {
+      if (!c.podeOcultar || !temChave(bruto.colunasVisiveis, c.id)) continue;
+      const valor = bruto.colunasVisiveis[c.id];
+      if (typeof valor === "boolean") columnVisibility[c.id] = valor;
+    }
+  }
+  return { sorting, columnOrder, columnSizing, columnVisibility };
+}
+function layoutDoEstado(e, padrao) {
+  const larguras = {};
+  for (const id of Object.keys(e.columnSizing).sort()) {
+    const valor = e.columnSizing[id];
+    if (typeof valor === "number") larguras[id] = Math.round(valor);
+  }
+  const colunasVisiveis = {};
+  for (const id of Object.keys(e.columnVisibility).sort()) {
+    const visivel = e.columnVisibility[id] !== false;
+    const visivelPadrao = padrao.visibilidade[id] !== false;
+    if (visivel !== visivelPadrao) colunasVisiveis[id] = visivel;
+  }
+  const ordem = e.columnOrder.filter((id) => padrao.ids.includes(id));
+  const ordemPadrao = padrao.ids.slice(0, ordem.length);
+  const ehPadrao = ordem.every((id, i) => id === ordemPadrao[i]);
+  return {
+    versao: 1,
+    ordenacao: e.sorting.map(({ id, desc }) => ({ id, desc })),
+    ordemColunas: ehPadrao ? [] : ordem,
+    larguras,
+    colunasVisiveis
+  };
+}
+function serializar(valor) {
+  try {
+    return JSON.stringify(valor) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// src/useLayoutSalvo.ts
+import * as React from "react";
+function useLayoutSalvo({
+  estado,
+  aplicarEstado,
+  layoutSalvo,
+  calcular,
+  padrao,
+  onLayoutChange,
+  atrasoMs
+}) {
+  const layoutAtual = layoutDoEstado(estado, padrao);
+  const serialAtual = serializar(layoutAtual);
+  const ultimoSalvoRef = React.useRef(serialAtual);
+  const serialInicialRef = React.useRef(serialAtual);
+  const pendenteRef = React.useRef(null);
+  const jaAplicouRef = React.useRef(layoutSalvo != null);
+  const callbackRef = React.useRef(onLayoutChange);
+  const calcularRef = React.useRef(calcular);
+  const aplicarRef = React.useRef(aplicarEstado);
+  const padraoRef = React.useRef(padrao);
+  React.useEffect(() => {
+    padraoRef.current = padrao;
+    callbackRef.current = onLayoutChange;
+    calcularRef.current = calcular;
+    aplicarRef.current = aplicarEstado;
+  });
+  function gravarPendente() {
+    const layout = pendenteRef.current;
+    if (!layout) return;
+    pendenteRef.current = null;
+    ultimoSalvoRef.current = serializar(layout);
+    const callback = callbackRef.current;
+    if (!callback) return;
+    const avisarErro = (erro) => console.error("[DataTable] Falha ao salvar o layout da tabela:", erro);
+    try {
+      const resultado = callback(layout);
+      if (resultado && typeof resultado.then === "function") {
+        resultado.then(void 0, avisarErro);
+      }
+    } catch (erro) {
+      avisarErro(erro);
+    }
+  }
+  React.useEffect(() => {
+    if (jaAplicouRef.current || layoutSalvo == null) return;
+    jaAplicouRef.current = true;
+    const usuarioMexeu = pendenteRef.current !== null || ultimoSalvoRef.current !== serialInicialRef.current;
+    if (usuarioMexeu) return;
+    const novo = calcularRef.current(layoutSalvo);
+    ultimoSalvoRef.current = serializar(layoutDoEstado(novo, padraoRef.current));
+    aplicarRef.current(novo);
+  }, [layoutSalvo]);
+  React.useEffect(() => {
+    if (!onLayoutChange || serialAtual === null) return;
+    if (serialAtual === ultimoSalvoRef.current) {
+      pendenteRef.current = null;
+      return;
+    }
+    pendenteRef.current = layoutAtual;
+    const timer = window.setTimeout(gravarPendente, atrasoMs);
+    return () => window.clearTimeout(timer);
+  }, [serialAtual, atrasoMs, onLayoutChange !== void 0]);
+  React.useEffect(() => {
+    window.addEventListener("pagehide", gravarPendente);
+    return () => {
+      window.removeEventListener("pagehide", gravarPendente);
+      gravarPendente();
+    };
+  }, []);
 }
 
 // src/DataTable.tsx
@@ -106,6 +300,36 @@ var ALINHAMENTO = {
   center: "text-center",
   right: "text-right"
 };
+var LARGURA_SELECAO = 44;
+var LARGURA_MINIMA_COLUNA = 60;
+var PASSO_TECLADO = 10;
+function moverNaOrdem(ordem, origem, destino) {
+  const de = ordem.indexOf(origem);
+  const para = ordem.indexOf(destino);
+  if (de < 0 || para < 0 || de === para) return ordem;
+  const nova = [...ordem];
+  nova.splice(de, 1);
+  nova.splice(para, 0, origem);
+  return nova;
+}
+function CaixaMarcacao({
+  indeterminada = false,
+  ...props
+}) {
+  const ref = React2.useRef(null);
+  React2.useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminada;
+  }, [indeterminada]);
+  return /* @__PURE__ */ jsx2(
+    "input",
+    {
+      ref,
+      type: "checkbox",
+      className: "size-4 cursor-pointer align-middle accent-(--trt-primaria) focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria) disabled:cursor-not-allowed disabled:opacity-40",
+      ...props
+    }
+  );
+}
 function DataTable({
   columns,
   data,
@@ -124,21 +348,77 @@ function DataTable({
   filtros,
   rodapeTotais,
   cores,
-  className = ""
+  className = "",
+  enableRowSelection = false,
+  onSelecaoChange,
+  enableColumnResizing = false,
+  enableColumnOrdering = false,
+  layoutSalvo,
+  onLayoutChange,
+  atrasoLayoutMs = 3e3
 }) {
-  const [sorting, setSorting] = React.useState(initialSorting);
-  const [globalFilter, setGlobalFilter] = React.useState("");
-  const [columnVisibility, setColumnVisibility] = React.useState(
-    initialColumnVisibility
+  const infoColunas = colunasFolha(columns, LARGURA_MINIMA_COLUNA);
+  const calcularLayout = (bruto) => estadoDoLayout(
+    bruto,
+    infoColunas,
+    {
+      sorting: initialSorting,
+      columnOrder: [],
+      columnSizing: {},
+      columnVisibility: initialColumnVisibility
+    },
+    {
+      ocultar: enableColumnVisibility,
+      reordenar: enableColumnOrdering,
+      redimensionar: enableColumnResizing
+    }
   );
-  const [pagination, setPagination] = React.useState({
+  const [estadoInicial] = React2.useState(() => calcularLayout(layoutSalvo));
+  const [rowSelection, setRowSelection] = React2.useState({});
+  const [columnSizing, setColumnSizing] = React2.useState(
+    estadoInicial.columnSizing
+  );
+  const [columnOrder, setColumnOrder] = React2.useState(
+    estadoInicial.columnOrder
+  );
+  const [arrastando, setArrastando] = React2.useState(null);
+  const [alvoSoltura, setAlvoSoltura] = React2.useState(null);
+  const raizRef = React2.useRef(null);
+  const [sorting, setSorting] = React2.useState(estadoInicial.sorting);
+  const [globalFilter, setGlobalFilter] = React2.useState("");
+  const [columnVisibility, setColumnVisibility] = React2.useState(
+    estadoInicial.columnVisibility
+  );
+  useLayoutSalvo({
+    estado: { sorting, columnOrder, columnSizing, columnVisibility },
+    aplicarEstado: (e) => {
+      setSorting(e.sorting);
+      setColumnOrder(e.columnOrder);
+      setColumnSizing(e.columnSizing);
+      setColumnVisibility(e.columnVisibility);
+    },
+    layoutSalvo,
+    calcular: calcularLayout,
+    padrao: { ids: infoColunas.map((c) => c.id), visibilidade: initialColumnVisibility },
+    onLayoutChange,
+    atrasoMs: atrasoLayoutMs
+  });
+  const [pagination, setPagination] = React2.useState({
     pageIndex: 0,
     pageSize: initialPageSize
   });
   const table = useReactTable({
     data,
     columns,
-    state: { sorting, globalFilter, columnVisibility, pagination },
+    state: {
+      sorting,
+      globalFilter,
+      columnVisibility,
+      pagination,
+      rowSelection,
+      columnSizing,
+      columnOrder
+    },
     getRowId: getRowId ? (row) => getRowId(row) : void 0,
     globalFilterFn: filtroGlobal,
     // Por padrão o TanStack só deixa entrar no filtro global as colunas cujo
@@ -156,25 +436,64 @@ function DataTable({
     onSortingChange: setSorting,
     onColumnVisibilityChange: setColumnVisibility,
     onPaginationChange: setPagination,
+    onRowSelectionChange: (updater) => {
+      const nova = typeof updater === "function" ? updater(rowSelection) : updater;
+      setRowSelection(nova);
+      avisarSelecao(nova);
+    },
+    onColumnSizingChange: setColumnSizing,
+    onColumnOrderChange: setColumnOrder,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     enableGlobalFilter,
     enableHiding: enableColumnVisibility,
-    enableMultiSort: true
+    enableMultiSort: true,
+    enableRowSelection: typeof enableRowSelection === "function" ? (row) => enableRowSelection(row.original) : enableRowSelection,
+    enableMultiRowSelection: true,
+    enableColumnResizing,
+    // "onChange": a coluna acompanha o mouse enquanto arrasta.
+    columnResizeMode: "onChange",
+    defaultColumn: enableColumnResizing ? { minSize: LARGURA_MINIMA_COLUNA } : void 0
   });
+  function avisarSelecao(selecao) {
+    if (!onSelecaoChange) return;
+    const porId = table.getCoreRowModel().rowsById;
+    const linhas = [];
+    for (const [id, marcada] of Object.entries(selecao)) {
+      const linha = porId[id];
+      if (marcada && linha) linhas.push(linha.original);
+    }
+    onSelecaoChange(linhas);
+  }
+  function moverColuna(origem, destino, focar = false) {
+    const ordemAtual = table.getAllLeafColumns().map((c) => c.id);
+    table.setColumnOrder(moverNaOrdem(ordemAtual, origem, destino));
+    if (focar) {
+      requestAnimationFrame(() => {
+        raizRef.current?.querySelector(`[data-trt-mover="${CSS.escape(origem)}"]`)?.focus();
+      });
+    }
+  }
   const totalFiltrado = table.getFilteredRowModel().rows.length;
   const totalBruto = data.length;
   const primeira = totalFiltrado === 0 ? 0 : pagination.pageIndex * pagination.pageSize + 1;
   const ultima = Math.min((pagination.pageIndex + 1) * pagination.pageSize, totalFiltrado);
-  const colunasVisiveis = table.getVisibleLeafColumns().length;
+  const temSelecao = enableRowSelection !== false;
+  const qtdSelecionadas = temSelecao ? table.getSelectedRowModel().rows.length : 0;
   const temElastica = table.getVisibleLeafColumns().some((c) => c.columnDef.meta?.elastica);
-  const larguraMinima = temElastica ? table.getVisibleLeafColumns().reduce((soma, c) => soma + (c.columnDef.size ?? 150), 0) : void 0;
+  const temPreenchimento = enableColumnResizing && !temElastica;
+  const larguraDaColuna = (c) => enableColumnResizing ? c.getSize() : c.columnDef.size ?? 150;
+  const larguraMinima = temElastica || enableColumnResizing ? table.getVisibleLeafColumns().reduce((soma, c) => soma + larguraDaColuna(c), 0) + (temSelecao ? LARGURA_SELECAO : 0) : void 0;
+  const colunasVisiveis = table.getVisibleLeafColumns().length + (temSelecao ? 1 : 0) + (temPreenchimento ? 1 : 0);
   const multiOrdenacao = sorting.length > 1;
+  const ordemVisivel = table.getVisibleLeafColumns().map((c) => c.id);
+  const qtdGruposCabecalho = table.getHeaderGroups().length;
   return /* @__PURE__ */ jsxs2(
     "div",
     {
+      ref: raizRef,
       style: variaveisDeCor(cores),
       className: `overflow-hidden rounded-2xl border border-(--trt-borda) bg-(--trt-fundo) text-(--trt-texto) shadow-sm ${className}`,
       children: [
@@ -214,45 +533,168 @@ function DataTable({
           ] }),
           /* @__PURE__ */ jsxs2("div", { className: "flex items-center gap-2", children: [
             toolbarActions,
-            enableColumnVisibility && /* @__PURE__ */ jsx2(MenuColunas, { table })
+            enableColumnVisibility && /* @__PURE__ */ jsx2(
+              MenuColunas,
+              {
+                table,
+                onRestaurarOrdem: enableColumnOrdering && columnOrder.length > 0 ? () => table.resetColumnOrder(true) : void 0
+              }
+            )
           ] })
         ] }),
         /* @__PURE__ */ jsx2("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxs2(
           "table",
           {
-            className: `w-full border-collapse text-sm ${temElastica ? "table-fixed" : ""}`,
+            className: `w-full border-collapse text-sm ${temElastica || enableColumnResizing ? "table-fixed" : ""} ${table.getState().columnSizingInfo.isResizingColumn ? "cursor-col-resize select-none" : ""}`,
             style: larguraMinima ? { minWidth: larguraMinima } : void 0,
             children: [
-              /* @__PURE__ */ jsx2("thead", { className: "bg-(--trt-fundo-cabecalho)", children: table.getHeaderGroups().map((headerGroup) => /* @__PURE__ */ jsx2("tr", { children: headerGroup.headers.map((header) => {
-                const { column } = header;
-                const align = column.columnDef.meta?.align ?? "left";
-                const ordenacao = column.getIsSorted();
-                const largura = column.columnDef.meta?.elastica ? void 0 : column.columnDef.size;
-                return /* @__PURE__ */ jsx2(
+              /* @__PURE__ */ jsx2("thead", { className: "bg-(--trt-fundo-cabecalho)", children: table.getHeaderGroups().map((headerGroup, indiceGrupo) => /* @__PURE__ */ jsxs2("tr", { children: [
+                temSelecao && indiceGrupo === 0 && /* @__PURE__ */ jsx2(
                   "th",
                   {
                     scope: "col",
-                    style: largura ? { width: largura } : void 0,
-                    "aria-sort": ordenacao === "asc" ? "ascending" : ordenacao === "desc" ? "descending" : void 0,
-                    className: `px-4 py-2.5 font-semibold whitespace-nowrap text-(--trt-texto) ${ALINHAMENTO[align]}`,
-                    children: header.isPlaceholder ? null : column.getCanSort() ? /* @__PURE__ */ jsxs2(
-                      "button",
+                    rowSpan: qtdGruposCabecalho,
+                    style: { width: LARGURA_SELECAO },
+                    className: "px-3 py-2.5 text-center",
+                    children: /* @__PURE__ */ jsx2(
+                      CaixaMarcacao,
                       {
-                        type: "button",
-                        onClick: column.getToggleSortingHandler(),
-                        title: "Ordenar (Shift+clique para somar colunas)",
-                        className: `inline-flex items-center gap-1.5 rounded-md py-0.5 transition-colors hover:text-(--trt-primaria) focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria) ${align === "right" ? "flex-row-reverse" : align === "center" ? "mx-auto" : ""}`,
-                        children: [
-                          flexRender(column.columnDef.header, header.getContext()),
-                          ordenacao === "asc" ? /* @__PURE__ */ jsx2(IconeSetaCima, { className: "size-3.5 text-(--trt-primaria)" }) : ordenacao === "desc" ? /* @__PURE__ */ jsx2(IconeSetaBaixo, { className: "size-3.5 text-(--trt-primaria)" }) : /* @__PURE__ */ jsx2(IconeSetasCimaBaixo, { className: "size-3.5 text-(--trt-texto)/40" }),
-                          multiOrdenacao && ordenacao && /* @__PURE__ */ jsx2("span", { className: "rounded-full bg-(--trt-primaria)/15 px-1.5 text-[10px] leading-4 font-semibold text-(--trt-primaria)", children: column.getSortIndex() + 1 })
-                        ]
+                        checked: table.getIsAllPageRowsSelected(),
+                        indeterminada: table.getIsSomePageRowsSelected(),
+                        onChange: table.getToggleAllPageRowsSelectedHandler(),
+                        disabled: table.getRowModel().rows.length === 0,
+                        "aria-label": "Selecionar todas as linhas vis\xEDveis",
+                        title: "Selecionar todas as linhas vis\xEDveis"
                       }
-                    ) : flexRender(column.columnDef.header, header.getContext())
-                  },
-                  header.id
-                );
-              }) }, headerGroup.id)) }),
+                    )
+                  }
+                ),
+                headerGroup.headers.map((header) => {
+                  const { column } = header;
+                  const align = column.columnDef.meta?.align ?? "left";
+                  const ordenacao = column.getIsSorted();
+                  const elastica = column.columnDef.meta?.elastica;
+                  const largura = elastica ? void 0 : enableColumnResizing ? header.getSize() : column.columnDef.size;
+                  const rotulo = rotuloDaColuna(column);
+                  const podeRedimensionar = enableColumnResizing && !elastica && !header.isPlaceholder && column.getCanResize();
+                  const podeMover = enableColumnOrdering && !header.isPlaceholder && header.subHeaders.length === 0;
+                  const indicadorSoltura = arrastando && arrastando !== column.id && alvoSoltura === column.id ? ordemVisivel.indexOf(arrastando) < ordemVisivel.indexOf(column.id) ? "shadow-[inset_-3px_0_0_var(--trt-primaria)]" : "shadow-[inset_3px_0_0_var(--trt-primaria)]" : "";
+                  const conteudo = header.isPlaceholder ? null : column.getCanSort() ? /* @__PURE__ */ jsxs2(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: column.getToggleSortingHandler(),
+                      title: "Ordenar (Shift+clique para somar colunas)",
+                      className: `inline-flex items-center gap-1.5 rounded-md py-0.5 transition-colors hover:text-(--trt-primaria) focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria) ${align === "right" ? "flex-row-reverse" : align === "center" ? "mx-auto" : ""}`,
+                      children: [
+                        flexRender(column.columnDef.header, header.getContext()),
+                        ordenacao === "asc" ? /* @__PURE__ */ jsx2(IconeSetaCima, { className: "size-3.5 text-(--trt-primaria)" }) : ordenacao === "desc" ? /* @__PURE__ */ jsx2(IconeSetaBaixo, { className: "size-3.5 text-(--trt-primaria)" }) : /* @__PURE__ */ jsx2(IconeSetasCimaBaixo, { className: "size-3.5 text-(--trt-texto)/40" }),
+                        multiOrdenacao && ordenacao && /* @__PURE__ */ jsx2("span", { className: "rounded-full bg-(--trt-primaria)/15 px-1.5 text-[10px] leading-4 font-semibold text-(--trt-primaria)", children: column.getSortIndex() + 1 })
+                      ]
+                    }
+                  ) : flexRender(column.columnDef.header, header.getContext());
+                  return /* @__PURE__ */ jsxs2(
+                    "th",
+                    {
+                      scope: "col",
+                      colSpan: header.colSpan > 1 ? header.colSpan : void 0,
+                      style: largura ? { width: largura } : void 0,
+                      "aria-sort": ordenacao === "asc" ? "ascending" : ordenacao === "desc" ? "descending" : void 0,
+                      onDragOver: podeMover ? (e) => {
+                        if (!arrastando || arrastando === column.id) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (alvoSoltura !== column.id) setAlvoSoltura(column.id);
+                      } : void 0,
+                      onDrop: podeMover ? (e) => {
+                        e.preventDefault();
+                        if (arrastando && arrastando !== column.id) {
+                          moverColuna(arrastando, column.id);
+                        }
+                        setArrastando(null);
+                        setAlvoSoltura(null);
+                      } : void 0,
+                      className: `px-4 py-2.5 font-semibold whitespace-nowrap text-(--trt-texto) ${ALINHAMENTO[align]} ${podeRedimensionar ? "relative" : ""} ${enableColumnResizing ? "overflow-hidden" : ""} ${arrastando === column.id ? "opacity-50" : ""} ${indicadorSoltura}`,
+                      children: [
+                        podeMover ? /* @__PURE__ */ jsxs2(
+                          "div",
+                          {
+                            className: `flex min-w-0 items-center gap-1 ${align === "right" ? "justify-end" : align === "center" ? "justify-center" : ""}`,
+                            children: [
+                              /* @__PURE__ */ jsx2(
+                                "span",
+                                {
+                                  role: "button",
+                                  tabIndex: 0,
+                                  draggable: true,
+                                  "data-trt-mover": column.id,
+                                  "aria-label": `Mover a coluna ${rotulo} (setas esquerda e direita)`,
+                                  title: "Arraste para reordenar (ou use as setas \u2190 \u2192)",
+                                  onDragStart: (e) => {
+                                    e.dataTransfer.effectAllowed = "move";
+                                    e.dataTransfer.setData("text/plain", column.id);
+                                    const th = e.currentTarget.closest("th");
+                                    if (th) e.dataTransfer.setDragImage(th, 16, 16);
+                                    setArrastando(column.id);
+                                  },
+                                  onDragEnd: () => {
+                                    setArrastando(null);
+                                    setAlvoSoltura(null);
+                                  },
+                                  onKeyDown: (e) => {
+                                    const i = ordemVisivel.indexOf(column.id);
+                                    const vizinho = e.key === "ArrowLeft" ? ordemVisivel[i - 1] : e.key === "ArrowRight" ? ordemVisivel[i + 1] : void 0;
+                                    if (vizinho) {
+                                      e.preventDefault();
+                                      moverColuna(column.id, vizinho, true);
+                                    }
+                                  },
+                                  className: "-ml-1.5 shrink-0 cursor-grab rounded p-0.5 text-(--trt-texto)/35 transition-colors hover:text-(--trt-texto)/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria) active:cursor-grabbing",
+                                  children: /* @__PURE__ */ jsx2(IconeArrastar, { className: "size-3.5" })
+                                }
+                              ),
+                              conteudo
+                            ]
+                          }
+                        ) : conteudo,
+                        podeRedimensionar && /* @__PURE__ */ jsx2(
+                          "div",
+                          {
+                            role: "separator",
+                            "aria-orientation": "vertical",
+                            "aria-label": `Largura da coluna ${rotulo} (setas esquerda e direita)`,
+                            "aria-valuenow": header.getSize(),
+                            "aria-valuemin": column.columnDef.minSize ?? LARGURA_MINIMA_COLUNA,
+                            tabIndex: 0,
+                            title: "Arraste para mudar a largura (duplo clique volta ao padr\xE3o)",
+                            onMouseDown: header.getResizeHandler(),
+                            onTouchStart: header.getResizeHandler(),
+                            onDoubleClick: () => column.resetSize(),
+                            onKeyDown: (e) => {
+                              const delta = e.key === "ArrowLeft" ? -PASSO_TECLADO : e.key === "ArrowRight" ? PASSO_TECLADO : 0;
+                              if (!delta) return;
+                              e.preventDefault();
+                              const minimo = column.columnDef.minSize ?? LARGURA_MINIMA_COLUNA;
+                              const maximo = column.columnDef.maxSize ?? Number.MAX_SAFE_INTEGER;
+                              const nova = Math.min(maximo, Math.max(minimo, column.getSize() + delta));
+                              table.setColumnSizing((s) => ({ ...s, [column.id]: nova }));
+                            },
+                            className: "group/alca absolute top-0 right-0 z-10 flex h-full w-2.5 cursor-col-resize touch-none justify-end select-none focus:outline-none",
+                            children: /* @__PURE__ */ jsx2(
+                              "span",
+                              {
+                                className: `h-full w-0.5 transition-colors group-hover/alca:bg-(--trt-primaria) group-focus-visible/alca:bg-(--trt-primaria) ${column.getIsResizing() ? "bg-(--trt-primaria)" : "bg-(--trt-borda)"}`
+                              }
+                            )
+                          }
+                        )
+                      ]
+                    },
+                    header.id
+                  );
+                }),
+                temPreenchimento && indiceGrupo === 0 && /* @__PURE__ */ jsx2("th", { "aria-hidden": "true", rowSpan: qtdGruposCabecalho, className: "p-0" })
+              ] }, headerGroup.id)) }),
               /* @__PURE__ */ jsx2("tbody", { children: table.getRowModel().rows.length === 0 ? /* @__PURE__ */ jsx2("tr", { children: /* @__PURE__ */ jsx2(
                 "td",
                 {
@@ -260,7 +702,7 @@ function DataTable({
                   className: "px-4 py-10 text-center text-(--trt-texto)/60",
                   children: globalFilter !== "" && totalBruto > 0 ? `Nenhum resultado para "${globalFilter}".` : emptyMessage
                 }
-              ) }) : table.getRowModel().rows.map((row) => /* @__PURE__ */ jsx2(
+              ) }) : table.getRowModel().rows.map((row) => /* @__PURE__ */ jsxs2(
                 "tr",
                 {
                   onClick: onRowClick ? () => onRowClick(row.original) : void 0,
@@ -271,28 +713,64 @@ function DataTable({
                     }
                   } : void 0,
                   tabIndex: onRowClick ? 0 : void 0,
-                  className: `border-t border-(--trt-borda) transition-colors ${onRowClick ? "cursor-pointer hover:bg-(--trt-fundo-cabecalho) focus:bg-(--trt-fundo-cabecalho) focus:outline-none" : "hover:bg-(--trt-fundo-cabecalho)/60"} ${rowClassName?.(row.original) ?? ""}`,
-                  children: row.getVisibleCells().map((cell) => {
-                    const meta = cell.column.columnDef.meta;
-                    const valor = cell.getValue();
-                    return /* @__PURE__ */ jsx2(
+                  "aria-selected": temSelecao ? row.getIsSelected() : void 0,
+                  className: `border-t border-(--trt-borda) transition-colors ${temSelecao && row.getIsSelected() ? "bg-(--trt-primaria)/10" : ""} ${onRowClick ? "cursor-pointer hover:bg-(--trt-fundo-cabecalho) focus:bg-(--trt-fundo-cabecalho) focus:outline-none" : "hover:bg-(--trt-fundo-cabecalho)/60"} ${rowClassName?.(row.original) ?? ""}`,
+                  children: [
+                    temSelecao && /* @__PURE__ */ jsx2(
                       "td",
                       {
-                        className: `max-w-0 px-4 py-2.5 ${meta?.wrap ? "" : "truncate whitespace-nowrap"} ${ALINHAMENTO[meta?.align ?? "left"]}`,
-                        title: !meta?.wrap && typeof valor === "string" ? valor : void 0,
-                        children: flexRender(cell.column.columnDef.cell, cell.getContext())
-                      },
-                      cell.id
-                    );
-                  })
+                        className: "px-3 py-2.5 text-center",
+                        onClick: (e) => {
+                          e.stopPropagation();
+                          if (e.target === e.currentTarget && row.getCanSelect()) row.toggleSelected();
+                        },
+                        onKeyDown: (e) => e.stopPropagation(),
+                        children: /* @__PURE__ */ jsx2(
+                          CaixaMarcacao,
+                          {
+                            checked: row.getIsSelected(),
+                            disabled: !row.getCanSelect(),
+                            onChange: row.getToggleSelectedHandler(),
+                            "aria-label": "Selecionar linha"
+                          }
+                        )
+                      }
+                    ),
+                    row.getVisibleCells().map((cell) => {
+                      const meta = cell.column.columnDef.meta;
+                      const valor = cell.getValue();
+                      return /* @__PURE__ */ jsx2(
+                        "td",
+                        {
+                          className: `max-w-0 px-4 py-2.5 ${meta?.wrap ? "" : "truncate whitespace-nowrap"} ${ALINHAMENTO[meta?.align ?? "left"]}`,
+                          title: !meta?.wrap && typeof valor === "string" ? valor : void 0,
+                          children: flexRender(cell.column.columnDef.cell, cell.getContext())
+                        },
+                        cell.id
+                      );
+                    }),
+                    temPreenchimento && /* @__PURE__ */ jsx2("td", { "aria-hidden": "true", className: "p-0" })
+                  ]
                 },
                 row.id
               )) }),
-              rodapeTotais && /* @__PURE__ */ jsx2("tfoot", { className: "border-t-2 border-(--trt-borda) bg-(--trt-fundo-cabecalho)/50", children: /* @__PURE__ */ jsx2("tr", { children: /* @__PURE__ */ jsx2("td", { colSpan: table.getVisibleLeafColumns().length, className: "px-4 py-2.5 text-right text-sm", children: rodapeTotais }) }) })
+              rodapeTotais && /* @__PURE__ */ jsx2("tfoot", { className: "border-t-2 border-(--trt-borda) bg-(--trt-fundo-cabecalho)/50", children: /* @__PURE__ */ jsx2("tr", { children: /* @__PURE__ */ jsx2("td", { colSpan: colunasVisiveis, className: "px-4 py-2.5 text-right text-sm", children: rodapeTotais }) }) })
             ]
           }
         ) }),
         /* @__PURE__ */ jsxs2("div", { className: "flex flex-wrap items-center justify-end gap-x-6 gap-y-2 border-t border-(--trt-borda) px-4 py-2.5 text-sm text-(--trt-texto)/70", children: [
+          qtdSelecionadas > 0 && /* @__PURE__ */ jsxs2("div", { className: "mr-auto flex items-center gap-2", "aria-live": "polite", children: [
+            /* @__PURE__ */ jsx2("span", { className: "font-medium whitespace-nowrap text-(--trt-primaria)", children: qtdSelecionadas === 1 ? "1 selecionada" : `${qtdSelecionadas} selecionadas` }),
+            /* @__PURE__ */ jsx2(
+              "button",
+              {
+                type: "button",
+                onClick: () => table.resetRowSelection(true),
+                className: "rounded-md px-2 py-1 text-xs font-medium text-(--trt-texto)/70 transition-colors hover:bg-(--trt-fundo-cabecalho) hover:text-(--trt-texto) focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria)",
+                children: "Limpar sele\xE7\xE3o"
+              }
+            )
+          ] }),
           /* @__PURE__ */ jsxs2("label", { className: "flex items-center gap-2", children: [
             /* @__PURE__ */ jsx2("span", { className: "whitespace-nowrap", children: "Linhas por p\xE1gina" }),
             /* @__PURE__ */ jsx2(
@@ -376,11 +854,12 @@ function BotaoPagina({
   );
 }
 function MenuColunas({
-  table
+  table,
+  onRestaurarOrdem
 }) {
-  const [aberto, setAberto] = React.useState(false);
-  const containerRef = React.useRef(null);
-  React.useEffect(() => {
+  const [aberto, setAberto] = React2.useState(false);
+  const containerRef = React2.useRef(null);
+  React2.useEffect(() => {
     if (!aberto) return;
     function aoClicarFora(evento) {
       if (!containerRef.current?.contains(evento.target)) {
@@ -453,7 +932,16 @@ function MenuColunas({
               }
             ),
             /* @__PURE__ */ jsx2("span", { className: "truncate", children: rotuloDaColuna(coluna) })
-          ] }) }, coluna.id)) })
+          ] }) }, coluna.id)) }),
+          onRestaurarOrdem && /* @__PURE__ */ jsx2("div", { className: "mt-1 border-t border-(--trt-borda) pt-2", children: /* @__PURE__ */ jsx2(
+            "button",
+            {
+              type: "button",
+              onClick: onRestaurarOrdem,
+              className: "w-full rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)",
+              children: "Restaurar ordem das colunas"
+            }
+          ) })
         ]
       }
     )
