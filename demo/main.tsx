@@ -4,7 +4,7 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import type { ColumnDef } from "@tanstack/react-table";
-import { DataTable, type CoresTabela, type LayoutTabela } from "../src";
+import { DataTable, type CoresTabela, type LayoutTabela, type OnLayoutChange } from "../src";
 import { gerarClientes, type Cliente } from "./dados";
 
 const CLIENTES = gerarClientes(1000);
@@ -110,7 +110,7 @@ const CONFIG_PADRAO: Config = {
   enableColumnResizing: true,
   enableColumnOrdering: true,
   enableColumnPinning: true,
-  fixasIniciais: '{ "right": ["action"] }',
+  fixasIniciais: "", // sem initialState: nenhuma coluna fixa de início
   elastica: false,
   linhaClicavel: true,
   esmaecerInativos: false,
@@ -137,11 +137,12 @@ function App() {
   const [config, setConfig] = React.useState<Config>(() => {
     const salva = { ...CONFIG_PADRAO, ...lerJSON<Partial<Config>>(CHAVE_CONFIG) };
     // Opções guardadas no navegador com um padrão antigo passam para o atual
-    // (até a v0.3.0 a coluna de ações se chamava "acoes" e o padrão fixava
-    // também "teste" e "nome" à esquerda). Valor digitado à mão é mantido.
+    // (sem colunas fixas). Até a v0.3.0 a coluna de ações se chamava "acoes".
+    // Valor digitado à mão é mantido.
     const PADROES_ANTIGOS = [
       '{ "left": ["teste", "nome"], "right": ["acoes"] }',
       '{ "left": ["teste", "nome"], "right": ["action"] }',
+      '{ "right": ["action"] }',
     ];
     const fixas = PADROES_ANTIGOS.includes(salva.fixasIniciais)
       ? CONFIG_PADRAO.fixasIniciais
@@ -186,12 +187,19 @@ function App() {
   const totalFaturado = dados.reduce((s, c) => s + c.valor, 0);
 
   // "Grava no banco": aqui é o localStorage, com um atraso fingindo a rede.
-  const salvarLayout = async (layout: LayoutTabela) => {
+  // "Formato padrão" chama com (null, "delete"): apaga o registro.
+  const salvarLayout: OnLayoutChange = async (layout, acao) => {
     await new Promise((r) => setTimeout(r, 150));
+    if (acao === "delete") {
+      localStorage.removeItem(CHAVE_LAYOUT);
+      setLayoutBanco(null);
+      registrar('onLayoutChange(null, "delete"): layout apagado do banco');
+      return;
+    }
     localStorage.setItem(CHAVE_LAYOUT, JSON.stringify(layout));
     setLayoutBanco(layout);
     setGravacoes((g) => [{ hora: new Date().toLocaleTimeString("pt-BR"), layout }, ...g].slice(0, 10));
-    registrar("onLayoutChange: layout gravado");
+    registrar('onLayoutChange(layout, "salvar"): layout gravado');
   };
 
   const chave = `${geracao}`;
@@ -219,6 +227,7 @@ function App() {
             <span className="text-xs text-zinc-500">initialState.columnPinning</span>
             <input
               defaultValue={config.fixasIniciais}
+              placeholder='{ "right": ["action"] }'
               onBlur={(e) => mudar("fixasIniciais", e.target.value)}
               className="rounded-md border border-zinc-300 px-2 py-1 font-mono text-xs"
             />

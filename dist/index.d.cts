@@ -51,6 +51,13 @@ interface LayoutTabela {
     };
 }
 
+/**
+ * Callback do layout: `(layout, "salvar")` para gravar o layout, ou
+ * `(null, "delete")` quando o usuário clica em "Formato padrão" — apague
+ * o registro gravado; a tabela já voltou aos valores definidos no código.
+ */
+type OnLayoutChange = (...args: [layout: LayoutTabela, acao: "salvar"] | [layout: null, acao: "delete"]) => void | Promise<unknown>;
+
 declare module "@tanstack/react-table" {
     interface ColumnMeta<TData extends RowData, TValue> {
         /**
@@ -139,12 +146,19 @@ interface DataTableProps<TData extends RowData, TValue> {
      */
     layoutSalvo?: LayoutTabela | Record<string, unknown> | null;
     /**
-     * Chamado com o layout (ordenação, ordem, larguras e colunas visíveis)
-     * depois de `atrasoLayoutMs` sem nenhuma mudança. Pode devolver Promise;
-     * erro vai para o console e não quebra a tabela. Grava na hora o que
-     * estiver esperando ao sair da tela ou fechar a aba.
+     * Gravação do layout (ordenação, ordem, larguras, colunas visíveis e
+     * fixas). Recebe dois parâmetros:
+     *
+     *  - `(layout, "salvar")`: depois de `atrasoLayoutMs` sem nenhuma mudança
+     *    (e na hora, ao sair da tela ou fechar a aba) — grave o layout;
+     *  - `(null, "delete")`: o usuário clicou em "Formato padrão" — apague
+     *    o registro gravado. A tabela já voltou aos valores do código.
+     *
+     * Com esta prop, a barra ganha o botão "Formato padrão" antes do menu
+     * de colunas. Pode devolver Promise; erro vai para o console e não quebra
+     * a tabela.
      */
-    onLayoutChange?: (layout: LayoutTabela) => void | Promise<unknown>;
+    onLayoutChange?: OnLayoutChange;
     /** Espera, em ms, sem mudanças antes de chamar `onLayoutChange`. Padrão: 3000. */
     atrasoLayoutMs?: number;
     /**
@@ -164,4 +178,4 @@ interface DataTableProps<TData extends RowData, TValue> {
 }
 declare function DataTable<TData extends RowData, TValue>({ columns, data, getRowId, onRowClick, rowClassName, initialSorting, initialColumnVisibility, initialPageSize, pageSizeOptions, enableGlobalFilter, enableColumnVisibility, searchPlaceholder, emptyMessage, toolbarActions, filtros, rodapeTotais, cores, className, enableRowSelection, onSelecaoChange, enableColumnResizing, enableColumnOrdering, layoutSalvo, onLayoutChange, atrasoLayoutMs, enableColumnPinning, initialState, }: DataTableProps<TData, TValue>): React.JSX.Element;
 
-export { CORES_PADRAO, type CoresTabela, DataTable, type DataTableProps, type LayoutTabela };
+export { CORES_PADRAO, type CoresTabela, DataTable, type DataTableProps, type LayoutTabela, type OnLayoutChange };

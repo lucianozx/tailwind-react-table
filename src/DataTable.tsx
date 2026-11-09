@@ -28,6 +28,7 @@ import {
   IconeFixarEsquerda,
   IconePrimeira,
   IconeProxima,
+  IconeReticencias,
   IconeSetaBaixo,
   IconeSetaCima,
   IconeSetasCimaBaixo,
@@ -35,7 +36,7 @@ import {
 } from "./icones";
 import { variaveisDeCor, type CoresTabela } from "./cores";
 import { colunasFolha, estadoDoLayout, limparFixas, type LayoutTabela } from "./layout";
-import { useLayoutSalvo } from "./useLayoutSalvo";
+import { useLayoutSalvo, type OnLayoutChange } from "./useLayoutSalvo";
 
 /*
  * DataTable — tabela de dados sobre @tanstack/react-table (headless), com
@@ -230,12 +231,19 @@ export interface DataTableProps<TData extends RowData, TValue> {
    */
   layoutSalvo?: LayoutTabela | Record<string, unknown> | null;
   /**
-   * Chamado com o layout (ordenação, ordem, larguras e colunas visíveis)
-   * depois de `atrasoLayoutMs` sem nenhuma mudança. Pode devolver Promise;
-   * erro vai para o console e não quebra a tabela. Grava na hora o que
-   * estiver esperando ao sair da tela ou fechar a aba.
+   * Gravação do layout (ordenação, ordem, larguras, colunas visíveis e
+   * fixas). Recebe dois parâmetros:
+   *
+   *  - `(layout, "salvar")`: depois de `atrasoLayoutMs` sem nenhuma mudança
+   *    (e na hora, ao sair da tela ou fechar a aba) — grave o layout;
+   *  - `(null, "delete")`: o usuário clicou em "Formato padrão" — apague
+   *    o registro gravado. A tabela já voltou aos valores do código.
+   *
+   * Com esta prop, a barra ganha o botão "Formato padrão" antes do menu
+   * de colunas. Pode devolver Promise; erro vai para o console e não quebra
+   * a tabela.
    */
-  onLayoutChange?: (layout: LayoutTabela) => void | Promise<unknown>;
+  onLayoutChange?: OnLayoutChange;
   /** Espera, em ms, sem mudanças antes de chamar `onLayoutChange`. Padrão: 3000. */
   atrasoLayoutMs?: number;
   /**
@@ -325,6 +333,8 @@ export function DataTable<TData extends RowData, TValue>({
       },
     );
   const [estadoInicial] = React.useState(() => calcularLayout(layoutSalvo));
+  // Valores definidos no código (sem layout salvo): é para onde "Formato padrão" volta.
+  const estadoPadrao = calcularLayout(undefined);
 
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
   const [columnSizing, setColumnSizing] = React.useState<ColumnSizingState>(
@@ -346,7 +356,9 @@ export function DataTable<TData extends RowData, TValue>({
     estadoInicial.columnPinning,
   );
 
-  useLayoutSalvo({
+  // Liga a dica do botão "Formato padrão" a ele (aria-describedby).
+  const idDica = `trt-dica-${React.useId().replace(/:/g, "")}`;
+  const { restaurarPadrao, estaNoPadrao } = useLayoutSalvo({
     estado: { sorting, columnOrder, columnSizing, columnVisibility, columnPinning },
     aplicarEstado: (e) => {
       setColumnPinning(e.columnPinning);
@@ -357,6 +369,7 @@ export function DataTable<TData extends RowData, TValue>({
     },
     layoutSalvo,
     calcular: calcularLayout,
+    estadoPadrao,
     padrao: {
       ids: infoColunas.map((c) => c.id),
       visibilidade: initialColumnVisibility,
@@ -483,8 +496,30 @@ export function DataTable<TData extends RowData, TValue>({
   // direita, para elas ficarem encostadas na borda). Sem ela, o layout fixo
   // repartiria a sobra entre todas as colunas.
   const temPreenchimento = larguraExata && !temElastica;
+  const ehFixa = (c: Column<TData, unknown>) => enableColumnPinning && !!c.getIsPinned();
+  // Coluna fixa fica sempre com o `size` do código: não redimensiona nem
+  // usa a largura que o usuário tinha dado antes de fixá-la (ao soltar,
+  // ela volta para essa largura).
+  const larguraDoCodigo = (c: Column<TData, unknown>) => c.columnDef.size ?? 150;
   const larguraDaColuna = (c: Column<TData, unknown>) =>
-    larguraExata ? c.getSize() : (c.columnDef.size ?? 150);
+    ehFixa(c) ? larguraDoCodigo(c) : larguraExata ? c.getSize() : (c.columnDef.size ?? 150);
+  // Deslocamento do `sticky` de cada fixa: soma das larguras do código das
+  // fixas anteriores (à esquerda, depois da coluna das caixas) ou seguintes
+  // (à direita). Calculado aqui, e não com getStart/getAfter do TanStack,
+  // porque esses usam a largura redimensionada.
+  const deslocamento = new Map<string, number>();
+  {
+    let soma = temSelecao ? LARGURA_SELECAO : 0;
+    for (const c of fixasEsquerda) {
+      deslocamento.set(c.id, soma);
+      soma += larguraDoCodigo(c);
+    }
+    soma = 0;
+    for (const c of [...fixasDireita].reverse()) {
+      deslocamento.set(c.id, soma);
+      soma += larguraDoCodigo(c);
+    }
+  }
   const larguraMinima =
     temElastica || larguraExata
       ? table.getVisibleLeafColumns().reduce((soma, c) => soma + larguraDaColuna(c), 0) +
@@ -511,13 +546,13 @@ export function DataTable<TData extends RowData, TValue>({
     const lado = enableColumnPinning ? column.getIsPinned() : false;
     if (lado === "left") {
       return {
-        style: { position: "sticky", left: column.getStart("left") + (temSelecao ? LARGURA_SELECAO : 0) },
+        style: { position: "sticky", left: deslocamento.get(column.id) ?? 0 },
         classe: `z-[2] ${column.id === ultimaEsquerda ? SOMBRA_FIXA_ESQUERDA : ""}`,
       };
     }
     if (lado === "right") {
       return {
-        style: { position: "sticky", right: column.getAfter("right") },
+        style: { position: "sticky", right: deslocamento.get(column.id) ?? 0 },
         classe: `z-[2] ${column.id === primeiraDireita ? SOMBRA_FIXA_DIREITA : ""}`,
       };
     }
@@ -555,7 +590,12 @@ export function DataTable<TData extends RowData, TValue>({
       className={`overflow-hidden rounded-2xl border border-(--trt-borda) bg-(--trt-fundo) text-(--trt-texto) shadow-sm ${className}`}
     >
       {/* ── Barra superior: busca global + menu de colunas ── */}
-      {(enableGlobalFilter || enableColumnVisibility || enableColumnPinning || toolbarActions || filtros) && (
+      {(enableGlobalFilter ||
+        enableColumnVisibility ||
+        enableColumnPinning ||
+        onLayoutChange ||
+        toolbarActions ||
+        filtros) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-(--trt-borda) px-4 py-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {enableGlobalFilter ? (
@@ -589,6 +629,30 @@ export function DataTable<TData extends RowData, TValue>({
 
           <div className="flex items-center gap-2">
             {toolbarActions}
+            {onLayoutChange && (
+              // O span segura a dica: botão desativado não recebe eventos do
+              // mouse, mas o :hover do span continua funcionando.
+              <span className="group/dica relative inline-flex">
+                <button
+                  type="button"
+                  onClick={restaurarPadrao}
+                  disabled={estaNoPadrao}
+                  // Só ícone: o nome vai no aria-label e na dica abaixo.
+                  aria-label="Formato padrão"
+                  aria-describedby={idDica}
+                  className="inline-flex items-center rounded-md border border-(--trt-borda) bg-(--trt-fundo) p-2 text-(--trt-texto) transition-colors hover:bg-(--trt-fundo-cabecalho) focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria) disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-(--trt-fundo)"
+                >
+                  <IconeReticencias className="size-5" />
+                </button>
+                <span
+                  id={idDica}
+                  role="tooltip"
+                  className="pointer-events-none absolute top-full left-1/2 z-30 mt-1.5 -translate-x-1/2 rounded-md bg-(--trt-texto) px-2 py-1 text-xs font-medium whitespace-nowrap text-(--trt-fundo) opacity-0 shadow-md transition-opacity duration-150 group-focus-within/dica:opacity-100 group-hover/dica:opacity-100"
+                >
+                  Formato padrão
+                </span>
+              </span>
+            )}
             {(enableColumnVisibility || enableColumnPinning) && (
               <MenuColunas
                 table={table}
@@ -649,15 +713,26 @@ export function DataTable<TData extends RowData, TValue>({
                   // A elástica fica sem largura: o layout fixo dá a ela a sobra.
                   const largura = elastica
                     ? undefined
-                    : larguraExata
-                      ? header.getSize()
-                      : column.columnDef.size;
+                    : ehFixa(column)
+                      ? larguraDoCodigo(column)
+                      : larguraExata
+                        ? header.getSize()
+                        : column.columnDef.size;
                   const rotulo = rotuloDaColuna(column);
-                  // A elástica não tem alça: a largura dela é a sobra da tabela.
+                  // Sem alça de largura: a elástica (a largura dela é a sobra
+                  // da tabela) e a fixa (fica com o `size` do código).
                   const podeRedimensionar =
-                    enableColumnResizing && !elastica && !header.isPlaceholder && column.getCanResize();
+                    enableColumnResizing &&
+                    !elastica &&
+                    !ehFixa(column) &&
+                    !header.isPlaceholder &&
+                    column.getCanResize();
+                  // Coluna fixa não tem alça de mover: fica onde foi fixada.
                   const podeMover =
-                    enableColumnOrdering && !header.isPlaceholder && header.subHeaders.length === 0;
+                    enableColumnOrdering &&
+                    !ehFixa(column) &&
+                    !header.isPlaceholder &&
+                    header.subHeaders.length === 0;
                   // Linha vertical do lado em que a coluna arrastada vai entrar.
                   const indicadorSoltura =
                     arrastando && arrastando !== column.id && alvoSoltura === column.id

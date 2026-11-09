@@ -8,7 +8,7 @@ biblioteca de ícones (os ícones são SVG embutidos).
 Inspirada no [Material React Table](https://www.material-react-table.com/);
 os recursos de lá serão trazidos aos poucos, escolhidos um a um.
 
-## O que já faz (v0.3.0)
+## O que já faz (v0.4.0)
 
 - **Busca global** no topo, em todas as colunas visíveis, sem diferenciar
   maiúsculas nem acentos ("sao" acha "São").
@@ -56,18 +56,18 @@ versão quando você troca a tag no `package.json`; atualizações na tabela nã
 entram sozinhas.
 
 ```bash
-npm install github:lucianozx/tailwind-react-table#v0.3.1 @tanstack/react-table@^8.20
+npm install github:lucianozx/tailwind-react-table#v0.4.0 @tanstack/react-table@^8.20
 ```
 
 No `package.json` do projeto fica assim:
 
 ```json
 "dependencies": {
-  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.3.1"
+  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.4.0"
 }
 ```
 
-Para atualizar: troque `#v0.3.1` pela tag nova e rode `npm install`.
+Para atualizar: troque `#v0.4.0` pela tag nova e rode `npm install`.
 
 > Repositório privado: quem instala (sua máquina, o servidor de build, o CI)
 > precisa ter acesso a ele no GitHub (chave SSH ou token). Quando o
@@ -187,7 +187,7 @@ valores padrão.
 | `enableColumnPinning` | `boolean` | `false` | Fixar colunas à esquerda/direita (menu Colunas) |
 | `initialState` | `{ columnPinning?: { left?: string[]; right?: string[] } }` | — | Colunas fixas de início (formato do MRT) |
 | `layoutSalvo` | `LayoutTabela \| null` | — | JSON gravado antes: a tabela abre com esse layout |
-| `onLayoutChange` | `(layout: LayoutTabela) => void \| Promise` | — | Recebe o layout para gravar, depois da espera |
+| `onLayoutChange` | `(layout, "salvar") \| (null, "delete")` | — | Grava o layout depois da espera; `"delete"` vem do botão "Formato padrão" |
 | `atrasoLayoutMs` | `number` | `3000` | Espera sem mudanças antes do `onLayoutChange` |
 
 ### Seleção, largura e ordem das colunas
@@ -235,13 +235,18 @@ const [selecionados, setSelecionados] = useState<Pedido[]>([]);
   ignorado; uma coluna listada nos dois lados fica só à esquerda.
 - Para impedir que uma coluna seja fixada: `enablePinning: false` nela.
 - Sem `enableColumnPinning`, o `initialState.columnPinning` é ignorado.
+- **Coluna fixa não muda de lugar nem de largura** (v0.4.0): ela não tem a
+  alça de mover nem a de largura, e fica sempre com o `size` do código,
+  mesmo que o usuário a tivesse alargado antes de fixar. Ao soltar, ela
+  volta para a largura que ele tinha dado. Para mudar a ordem ou a
+  largura de uma fixa, solte-a primeiro.
 - Com colunas fixas, a tabela passa a ter layout fixo (cada coluna com o
   `size` exato), porque o deslocamento de cada coluna fixa é a soma das
   larguras das anteriores. Coluna fixa nunca é `elastica`.
 - Com seleção de linhas, a coluna das caixas fica fixa junto com as da
   esquerda.
-- A reordenação (arrastar ou setas) funciona dentro de cada região: fixas
-  à esquerda, centro e fixas à direita.
+- As colunas soltas se reordenam entre si (arrastar ou setas), sem entrar
+  na região das fixas.
 - O fundo das células fixas é opaco e acompanha o mouse em cima e a
   seleção. Um `rowClassName` que mude o fundo da linha não chega nas
   células fixas.
@@ -278,7 +283,7 @@ return <ListaClientes layout={layout} />;
 // componente cliente
 "use client";
 import { DataTable, type LayoutTabela } from "tailwind-react-table";
-import { salvarLayout } from "./actions"; // server action
+import { apagarLayout, salvarLayout } from "./actions"; // server actions
 
 <DataTable
   columns={colunas}
@@ -286,9 +291,30 @@ import { salvarLayout } from "./actions"; // server action
   enableColumnResizing
   enableColumnOrdering
   layoutSalvo={layout}
-  onLayoutChange={(l) => salvarLayout("lista-clientes", l)}
+  onLayoutChange={(layout, acao) =>
+    acao === "delete"
+      ? apagarLayout("lista-clientes")
+      : salvarLayout("lista-clientes", layout)
+  }
 />
 ```
+
+O `onLayoutChange` recebe dois parâmetros:
+- `(layout, "salvar")`: grave o layout.
+- `(null, "delete")`: o usuário clicou em **Formato padrão**. Apague o
+  registro gravado. A tabela já voltou aos valores definidos no código
+  (`initialSorting`, ordem e `size` das `columns`, `initialColumnVisibility`
+  e `initialState.columnPinning`).
+
+> **Mudança na v0.4.0:** antes o callback recebia só o layout. Quem vem
+> da v0.3.x precisa tratar o `"delete"`; o TypeScript aponta onde, porque
+> com `"delete"` o primeiro parâmetro é `null`.
+
+Com `onLayoutChange`, a barra ganha o botão **Formato padrão**, logo
+antes do menu Colunas. Ele é só um ícone (⋯, o `ellipsis` do Lucide), com a
+dica "Formato padrão" ao passar o mouse ou chegar nele pelo teclado; os
+leitores de tela leem esse mesmo nome.
+Fica desativado quando a tabela já está no padrão.
 
 Como funciona:
 - **Espera (debounce):** cada mudança reinicia a contagem. Arrastar uma
@@ -309,9 +335,13 @@ Como funciona:
   `enableColumnResizing` ou `enableColumnVisibility` desligados, a parte
   correspondente do JSON é ignorada (uma coluna oculta no JSON não fica
   presa escondida sem o menu para mostrá-la).
+- **Formato padrão:** volta a tabela na hora, cancela a gravação que
+  estava esperando e chama só o `(null, "delete")`. Não grava o layout
+  padrão depois. A próxima mudança do usuário volta a gravar normalmente.
 - **Erros:** se o callback lançar erro ou a Promise falhar, a tabela
-  registra no console (`[DataTable] Falha ao salvar o layout`) e continua
-  funcionando; a próxima mudança tenta de novo.
+  registra no console (`[DataTable] Falha ao salvar o layout` ou
+  `Falha ao apagar o layout`) e continua funcionando; a próxima mudança
+  tenta de novo.
 - **JSON que chega depois** (buscado no cliente): é aplicado uma vez,
   quando chega, desde que o usuário ainda não tenha mexido na tabela.
   Assim uma resposta atrasada não desfaz uma mudança recente. Para trocar

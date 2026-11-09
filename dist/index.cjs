@@ -107,6 +107,11 @@ var IconeFixarDireita = (p) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icon
   /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "m11 18 6-6-6-6" }),
   /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M21 5v14" })
 ] });
+var IconeReticencias = (p) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icone, { ...p, children: [
+  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "12", cy: "12", r: "1" }),
+  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "19", cy: "12", r: "1" }),
+  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "5", cy: "12", r: "1" })
+] });
 
 // src/cores.ts
 var CORES_PADRAO = {
@@ -270,17 +275,30 @@ function serializar(valor) {
 
 // src/useLayoutSalvo.ts
 var React = __toESM(require("react"), 1);
+function chamarComSeguranca(chamar, oQue) {
+  const avisarErro = (erro) => console.error(`[DataTable] Falha ao ${oQue} o layout da tabela:`, erro);
+  try {
+    const resultado = chamar();
+    if (resultado && typeof resultado.then === "function") {
+      resultado.then(void 0, avisarErro);
+    }
+  } catch (erro) {
+    avisarErro(erro);
+  }
+}
 function useLayoutSalvo({
   estado,
   aplicarEstado,
   layoutSalvo,
   calcular,
+  estadoPadrao,
   padrao,
   onLayoutChange,
   atrasoMs
 }) {
   const layoutAtual = layoutDoEstado(estado, padrao);
   const serialAtual = serializar(layoutAtual);
+  const serialPadrao = serializar(layoutDoEstado(estadoPadrao, padrao));
   const ultimoSalvoRef = React.useRef(serialAtual);
   const serialInicialRef = React.useRef(serialAtual);
   const pendenteRef = React.useRef(null);
@@ -302,15 +320,15 @@ function useLayoutSalvo({
     ultimoSalvoRef.current = serializar(layout);
     const callback = callbackRef.current;
     if (!callback) return;
-    const avisarErro = (erro) => console.error("[DataTable] Falha ao salvar o layout da tabela:", erro);
-    try {
-      const resultado = callback(layout);
-      if (resultado && typeof resultado.then === "function") {
-        resultado.then(void 0, avisarErro);
-      }
-    } catch (erro) {
-      avisarErro(erro);
-    }
+    chamarComSeguranca(() => callback(layout, "salvar"), "salvar");
+  }
+  function restaurarPadrao() {
+    pendenteRef.current = null;
+    jaAplicouRef.current = true;
+    ultimoSalvoRef.current = serialPadrao;
+    aplicarRef.current(estadoPadrao);
+    const callback = callbackRef.current;
+    if (callback) chamarComSeguranca(() => callback(null, "delete"), "apagar");
   }
   React.useEffect(() => {
     if (jaAplicouRef.current || layoutSalvo == null) return;
@@ -338,6 +356,7 @@ function useLayoutSalvo({
       gravarPendente();
     };
   }, []);
+  return { restaurarPadrao, estaNoPadrao: serialAtual === serialPadrao };
 }
 
 // src/DataTable.tsx
@@ -450,6 +469,7 @@ function DataTable({
     }
   );
   const [estadoInicial] = React2.useState(() => calcularLayout(layoutSalvo));
+  const estadoPadrao = calcularLayout(void 0);
   const [rowSelection, setRowSelection] = React2.useState({});
   const [columnSizing, setColumnSizing] = React2.useState(
     estadoInicial.columnSizing
@@ -468,7 +488,8 @@ function DataTable({
   const [columnPinning, setColumnPinning] = React2.useState(
     estadoInicial.columnPinning
   );
-  useLayoutSalvo({
+  const idDica = `trt-dica-${React2.useId().replace(/:/g, "")}`;
+  const { restaurarPadrao, estaNoPadrao } = useLayoutSalvo({
     estado: { sorting, columnOrder, columnSizing, columnVisibility, columnPinning },
     aplicarEstado: (e) => {
       setColumnPinning(e.columnPinning);
@@ -479,6 +500,7 @@ function DataTable({
     },
     layoutSalvo,
     calcular: calcularLayout,
+    estadoPadrao,
     padrao: {
       ids: infoColunas.map((c) => c.id),
       visibilidade: initialColumnVisibility,
@@ -581,7 +603,22 @@ function DataTable({
   const temElastica = table.getVisibleLeafColumns().some(ehElastica);
   const larguraExata = enableColumnResizing || temFixas;
   const temPreenchimento = larguraExata && !temElastica;
-  const larguraDaColuna = (c) => larguraExata ? c.getSize() : c.columnDef.size ?? 150;
+  const ehFixa = (c) => enableColumnPinning && !!c.getIsPinned();
+  const larguraDoCodigo = (c) => c.columnDef.size ?? 150;
+  const larguraDaColuna = (c) => ehFixa(c) ? larguraDoCodigo(c) : larguraExata ? c.getSize() : c.columnDef.size ?? 150;
+  const deslocamento = /* @__PURE__ */ new Map();
+  {
+    let soma = temSelecao ? LARGURA_SELECAO : 0;
+    for (const c of fixasEsquerda) {
+      deslocamento.set(c.id, soma);
+      soma += larguraDoCodigo(c);
+    }
+    soma = 0;
+    for (const c of [...fixasDireita].reverse()) {
+      deslocamento.set(c.id, soma);
+      soma += larguraDoCodigo(c);
+    }
+  }
   const larguraMinima = temElastica || larguraExata ? table.getVisibleLeafColumns().reduce((soma, c) => soma + larguraDaColuna(c), 0) + (temSelecao ? LARGURA_SELECAO : 0) : void 0;
   const colunasVisiveis = table.getVisibleLeafColumns().length + (temSelecao ? 1 : 0) + (temPreenchimento ? 1 : 0);
   const multiOrdenacao = sorting.length > 1;
@@ -598,13 +635,13 @@ function DataTable({
     const lado = enableColumnPinning ? column.getIsPinned() : false;
     if (lado === "left") {
       return {
-        style: { position: "sticky", left: column.getStart("left") + (temSelecao ? LARGURA_SELECAO : 0) },
+        style: { position: "sticky", left: deslocamento.get(column.id) ?? 0 },
         classe: `z-[2] ${column.id === ultimaEsquerda ? SOMBRA_FIXA_ESQUERDA : ""}`
       };
     }
     if (lado === "right") {
       return {
-        style: { position: "sticky", right: column.getAfter("right") },
+        style: { position: "sticky", right: deslocamento.get(column.id) ?? 0 },
         classe: `z-[2] ${column.id === primeiraDireita ? SOMBRA_FIXA_DIREITA : ""}`
       };
     }
@@ -629,7 +666,7 @@ function DataTable({
       style: variaveisDeCor(cores),
       className: `overflow-hidden rounded-2xl border border-(--trt-borda) bg-(--trt-fundo) text-(--trt-texto) shadow-sm ${className}`,
       children: [
-        (enableGlobalFilter || enableColumnVisibility || enableColumnPinning || toolbarActions || filtros) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "flex flex-wrap items-center justify-between gap-3 border-b border-(--trt-borda) px-4 py-3", children: [
+        (enableGlobalFilter || enableColumnVisibility || enableColumnPinning || onLayoutChange || toolbarActions || filtros) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "flex flex-wrap items-center justify-between gap-3 border-b border-(--trt-borda) px-4 py-3", children: [
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "flex min-w-0 flex-1 flex-wrap items-center gap-2", children: [
             enableGlobalFilter ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "relative min-w-0 flex-1 sm:max-w-xs", children: [
               /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
@@ -665,6 +702,31 @@ function DataTable({
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "flex items-center gap-2", children: [
             toolbarActions,
+            onLayoutChange && // O span segura a dica: botão desativado não recebe eventos do
+            // mouse, mas o :hover do span continua funcionando.
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { className: "group/dica relative inline-flex", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                "button",
+                {
+                  type: "button",
+                  onClick: restaurarPadrao,
+                  disabled: estaNoPadrao,
+                  "aria-label": "Formato padr\xE3o",
+                  "aria-describedby": idDica,
+                  className: "inline-flex items-center rounded-md border border-(--trt-borda) bg-(--trt-fundo) p-2 text-(--trt-texto) transition-colors hover:bg-(--trt-fundo-cabecalho) focus:outline-none focus-visible:ring-2 focus-visible:ring-(--trt-primaria) disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-(--trt-fundo)",
+                  children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(IconeReticencias, { className: "size-5" })
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                "span",
+                {
+                  id: idDica,
+                  role: "tooltip",
+                  className: "pointer-events-none absolute top-full left-1/2 z-30 mt-1.5 -translate-x-1/2 rounded-md bg-(--trt-texto) px-2 py-1 text-xs font-medium whitespace-nowrap text-(--trt-fundo) opacity-0 shadow-md transition-opacity duration-150 group-focus-within/dica:opacity-100 group-hover/dica:opacity-100",
+                  children: "Formato padr\xE3o"
+                }
+              )
+            ] }),
             (enableColumnVisibility || enableColumnPinning) && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
               MenuColunas,
               {
@@ -710,10 +772,10 @@ function DataTable({
                   const ordenacao = column.getIsSorted();
                   const elastica = ehElastica(column);
                   const fixa = fixacao(column);
-                  const largura = elastica ? void 0 : larguraExata ? header.getSize() : column.columnDef.size;
+                  const largura = elastica ? void 0 : ehFixa(column) ? larguraDoCodigo(column) : larguraExata ? header.getSize() : column.columnDef.size;
                   const rotulo = rotuloDaColuna(column);
-                  const podeRedimensionar = enableColumnResizing && !elastica && !header.isPlaceholder && column.getCanResize();
-                  const podeMover = enableColumnOrdering && !header.isPlaceholder && header.subHeaders.length === 0;
+                  const podeRedimensionar = enableColumnResizing && !elastica && !ehFixa(column) && !header.isPlaceholder && column.getCanResize();
+                  const podeMover = enableColumnOrdering && !ehFixa(column) && !header.isPlaceholder && header.subHeaders.length === 0;
                   const indicadorSoltura = arrastando && arrastando !== column.id && alvoSoltura === column.id ? ordemVisivel.indexOf(arrastando) < ordemVisivel.indexOf(column.id) ? "shadow-[inset_-3px_0_0_var(--trt-primaria)]" : "shadow-[inset_3px_0_0_var(--trt-primaria)]" : "";
                   const conteudo = header.isPlaceholder ? null : column.getCanSort() ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
                     "button",

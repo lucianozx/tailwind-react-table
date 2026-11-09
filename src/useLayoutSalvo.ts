@@ -7,6 +7,15 @@ import {
   type PadraoLayout,
 } from "./layout";
 
+/**
+ * Callback do layout: `(layout, "salvar")` para gravar o layout, ou
+ * `(null, "delete")` quando o usuário clica em "Formato padrão" — apague
+ * o registro gravado; a tabela já voltou aos valores definidos no código.
+ */
+export type OnLayoutChange = (
+  ...args: [layout: LayoutTabela, acao: "salvar"] | [layout: null, acao: "delete"]
+) => void | Promise<unknown>;
+
 interface Opcoes {
   /** Estado atual (ordenação, ordem, larguras, visibilidade). */
   estado: EstadoLayout;
@@ -15,10 +24,36 @@ interface Opcoes {
   layoutSalvo: unknown;
   /** Valida o JSON salvo e devolve o estado (ver `estadoDoLayout`). */
   calcular: (bruto: unknown) => EstadoLayout;
+  /** Estado com os valores definidos no código (sem layout salvo). */
+  estadoPadrao: EstadoLayout;
   /** Ordem e visibilidade padrão: o JSON só guarda o que difere disto. */
   padrao: PadraoLayout;
-  onLayoutChange?: (layout: LayoutTabela) => void | Promise<unknown>;
+  onLayoutChange?: OnLayoutChange;
   atrasoMs: number;
+}
+
+interface Retorno {
+  /**
+   * Volta a tabela aos valores do código, cancela a gravação que estava
+   * esperando e chama `onLayoutChange(null, "delete")`.
+   */
+  restaurarPadrao: () => void;
+  /** O layout atual já é o do código (não há o que restaurar). */
+  estaNoPadrao: boolean;
+}
+
+/** Chama o callback sem deixar um erro dele (síncrono ou Promise) quebrar a tabela. */
+function chamarComSeguranca(chamar: () => void | Promise<unknown>, oQue: string): void {
+  const avisarErro = (erro: unknown) =>
+    console.error(`[DataTable] Falha ao ${oQue} o layout da tabela:`, erro);
+  try {
+    const resultado = chamar();
+    if (resultado && typeof (resultado as Promise<unknown>).then === "function") {
+      (resultado as Promise<unknown>).then(undefined, avisarErro);
+    }
+  } catch (erro) {
+    avisarErro(erro);
+  }
 }
 
 /**
@@ -35,6 +70,9 @@ interface Opcoes {
  *  - o callback pode ser uma função nova a cada render (arrow inline): a
  *    contagem não reinicia por isso.
  *
+ * "Formato padrão" (`restaurarPadrao`) volta ao estado do código sem
+ * disparar uma gravação: só o `onLayoutChange(null, "delete")`.
+ *
  * O `layoutSalvo` é lido na montagem. Se ele chegar depois (busca assíncrona
  * no cliente), é aplicado uma única vez, e só se o usuário ainda não mexeu
  * em nada — assim uma resposta atrasada do servidor nunca desfaz uma
@@ -45,12 +83,14 @@ export function useLayoutSalvo({
   aplicarEstado,
   layoutSalvo,
   calcular,
+  estadoPadrao,
   padrao,
   onLayoutChange,
   atrasoMs,
-}: Opcoes): void {
+}: Opcoes): Retorno {
   const layoutAtual = layoutDoEstado(estado, padrao);
   const serialAtual = serializar(layoutAtual);
+  const serialPadrao = serializar(layoutDoEstado(estadoPadrao, padrao));
 
   // Valores do primeiro render: são a base "já salva".
   const ultimoSalvoRef = React.useRef(serialAtual);
@@ -77,16 +117,19 @@ export function useLayoutSalvo({
     ultimoSalvoRef.current = serializar(layout);
     const callback = callbackRef.current;
     if (!callback) return;
-    const avisarErro = (erro: unknown) =>
-      console.error("[DataTable] Falha ao salvar o layout da tabela:", erro);
-    try {
-      const resultado = callback(layout);
-      if (resultado && typeof (resultado as Promise<unknown>).then === "function") {
-        (resultado as Promise<unknown>).then(undefined, avisarErro);
-      }
-    } catch (erro) {
-      avisarErro(erro);
-    }
+    chamarComSeguranca(() => callback(layout, "salvar"), "salvar");
+  }
+
+  function restaurarPadrao(): void {
+    // Cancela o que estava esperando: depois de restaurar, nada a gravar.
+    pendenteRef.current = null;
+    // Um layoutSalvo que ainda chegue depois não deve desfazer a restauração.
+    jaAplicouRef.current = true;
+    // O estado do código passa a ser a base: aplicá-lo não dispara gravação.
+    ultimoSalvoRef.current = serialPadrao;
+    aplicarRef.current(estadoPadrao);
+    const callback = callbackRef.current;
+    if (callback) chamarComSeguranca(() => callback(null, "delete"), "apagar");
   }
 
   // Layout que chegou depois da montagem (ex.: buscado no cliente).
@@ -125,4 +168,6 @@ export function useLayoutSalvo({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  return { restaurarPadrao, estaNoPadrao: serialAtual === serialPadrao };
 }

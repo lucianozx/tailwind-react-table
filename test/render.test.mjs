@@ -239,6 +239,63 @@ test("layoutSalvo.colunasFixas substitui o initialState e é validado", () => {
     { colunasFixas: { left: ["sumiu", "d", "d"], right: ["d", "a", 7] } },
     { enableColumnPinning: true, initialState: { columnPinning: { left: ["b"] } } },
   );
-  assert.equal(ordemDoCabecalho(html), "d,b,c,a");
+  assert.equal(ordemTh(html), "D,B,C,A");
   assert.match(html, /right:0"/);
+});
+
+test("coluna fixa: sem alça de mover nem de largura, e com o size do código", () => {
+  const cols = colunas4.map((c) => ({ ...c, size: { a: 120, b: 90, c: 200, d: 110 }[c.accessorKey] }));
+  const html = renderToStaticMarkup(
+    createElement(DataTable, {
+      columns: cols,
+      data: linha4,
+      enableColumnOrdering: true,
+      enableColumnResizing: true,
+      enableColumnPinning: true,
+      // o usuário tinha alargado "a" e "d"; fixas, elas ignoram isso
+      layoutSalvo: { larguras: { a: 400, b: 300, d: 500 }, colunasFixas: { left: ["a"], right: ["d"] } },
+    }),
+  );
+  assert.equal(ordemTh(html), "A,B,C,D");
+  // só as soltas (b, c) têm alça de mover e de largura
+  assert.equal(ordemDoCabecalho(html), "b,c");
+  assert.equal(html.match(/role="separator"/g)?.length, 2);
+  assert.match(html, /aria-label="Largura da coluna B/);
+  assert.doesNotMatch(html, /aria-label="Largura da coluna A|aria-label="Largura da coluna D/);
+  // fixas com o size do código; a solta "b" mantém a largura que o usuário deu
+  assert.match(html, /style="width:120px;position:sticky;left:0"/);
+  assert.match(html, /style="width:110px;position:sticky;right:0"/);
+  assert.match(html, /style="width:300px"/);
+  assert.doesNotMatch(html, /width:400px|width:500px/);
+});
+
+// ── Botão "Formato padrão" (onLayoutChange) ──
+const botaoRestaurar = (html) => html.match(/<button[^>]*aria-label="Formato padrão"[^>]*>/)?.[0];
+
+test("sem onLayoutChange não há botão Formato padrão", () => {
+  const html = renderToStaticMarkup(createElement(DataTable, { columns, data }));
+  assert.equal(botaoRestaurar(html), undefined);
+});
+
+test("com onLayoutChange o botão vem antes do menu Colunas, desativado quando já está no padrão", () => {
+  const html = renderToStaticMarkup(createElement(DataTable, { columns, data, onLayoutChange: () => {} }));
+  const botao = botaoRestaurar(html);
+  assert.ok(botao, "botão existe");
+  assert.match(botao, /disabled=""/);
+  assert.ok(html.indexOf("Formato padrão") < html.indexOf("Colunas"), "antes do menu de colunas");
+  // só ícone: sem texto visível dentro do botão
+  assert.doesNotMatch(html, /Formato padrão<\/button>/);
+  assert.match(html, /aria-label="Formato padrão"[^>]*><svg[^>]*><circle cx="12" cy="12" r="1"><\/circle><circle cx="19"/);
+  // dica ligada ao botão
+  const id = botao.match(/aria-describedby="([^"]+)"/)?.[1];
+  assert.ok(id, "aria-describedby");
+  assert.match(html, new RegExp(`<span id="${id}" role="tooltip"[^>]*>Formato padrão</span>`));
+});
+
+test("com layout salvo diferente do código o botão fica ativo", () => {
+  const html = renderLayout(
+    { ordenacao: [{ id: "b", desc: true }], larguras: { a: 300 } },
+    { onLayoutChange: () => {} },
+  );
+  assert.doesNotMatch(botaoRestaurar(html), /disabled=""/);
 });

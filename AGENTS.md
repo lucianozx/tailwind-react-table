@@ -82,6 +82,12 @@ Pontos do código que não são óbvios:
   elástica) são `<th>`/`<td>` desenhados à parte, não `ColumnDef`: assim
   não aparecem no menu de colunas nem entram na reordenação. Qualquer
   `colSpan` novo deve usar `colunasVisiveis`, que já as conta.
+- **Formato padrão** (v0.4.0): botão antes do menu Colunas, só com
+  `onLayoutChange`. Chama `onLayoutChange(null, "delete")` (assinatura em
+  `OnLayoutChange`, tupla discriminada para o TypeScript estreitar o
+  `layout` depois de checar a ação). Antes de chamar, aplica o estado do
+  código (`estadoPadrao` = `calcularLayout(undefined)`), zera o pendente e
+  marca esse estado como "já salvo", para não gravar o padrão de volta.
 - **Layout salvo** (`src/layout.ts` + `src/useLayoutSalvo.ts`):
   `estadoDoLayout` trata o JSON como não confiável (vem do banco) e nunca
   lança erro; `layoutDoEstado` normaliza contra o padrão (ordem padrão vira
@@ -93,8 +99,12 @@ Pontos do código que não são óbvios:
   O `layoutSalvo` é lido na montagem e, se chegar depois, aplicado uma
   única vez e só se o usuário não mexeu: não troque por "aplicar sempre
   que a prop mudar", porque o eco do servidor desfaria mudanças recentes.
-- **Colunas fixas** usam `position: sticky` com `left = column.getStart("left")`
-  (+ largura da coluna das caixas) e `right = column.getAfter("right")`.
+- **Colunas fixas** usam `position: sticky`. Decisão do dono (v0.4.0):
+  coluna fixa **não tem alça de mover nem de largura** e fica sempre com o
+  `size` do código (`larguraDoCodigo`), ignorando o `columnSizing` dela
+  (que fica guardado: ao soltar, a largura do usuário volta). Por isso o
+  deslocamento (`deslocamento`) é somado à mão com essas larguras, e não
+  com `getStart`/`getAfter` do TanStack, que usam a largura redimensionada.
   Isso só bate com a tela se as larguras forem exatas: com fixas, a
   tabela entra em layout fixo (`larguraExata`) e coluna fixa não é
   elástica. A coluna de sobra fica **antes** das fixas à direita

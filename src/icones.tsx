@@ -119,3 +119,11 @@ export const IconeFixarDireita = (p: PropsIcone) => (
     <path d="M21 5v14" />
   </Icone>
 );
+
+export const IconeReticencias = (p: PropsIcone) => (
+  <Icone {...p}>
+    <circle cx="12" cy="12" r="1" />
+    <circle cx="19" cy="12" r="1" />
+    <circle cx="5" cy="12" r="1" />
+  </Icone>
+);
