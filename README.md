@@ -56,18 +56,18 @@ versão quando você troca a tag no `package.json`; atualizações na tabela nã
 entram sozinhas.
 
 ```bash
-npm install github:lucianozx/tailwind-react-table#v0.4.0 @tanstack/react-table@^8.20
+npm install github:lucianozx/tailwind-react-table#v0.4.1 @tanstack/react-table@^8.20
 ```
 
 No `package.json` do projeto fica assim:
 
 ```json
 "dependencies": {
-  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.4.0"
+  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.4.1"
 }
 ```
 
-Para atualizar: troque `#v0.4.0` pela tag nova e rode `npm install`.
+Para atualizar: troque `#v0.4.1` pela tag nova e rode `npm install`.
 
 > Repositório privado: quem instala (sua máquina, o servidor de build, o CI)
 > precisa ter acesso a ele no GitHub (chave SSH ou token). Quando o

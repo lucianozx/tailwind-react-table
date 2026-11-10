@@ -136,11 +136,9 @@ const ALINHAMENTO = {
   right: "text-right",
 } as const;
 
-/** Borda e sombra na beirada das colunas fixas (separa do que rola por baixo). */
-const SOMBRA_FIXA_ESQUERDA =
-  "shadow-[inset_-1px_0_0_var(--trt-borda),6px_0_8px_-6px_color-mix(in_oklab,var(--trt-texto)_30%,transparent)]";
-const SOMBRA_FIXA_DIREITA =
-  "shadow-[inset_1px_0_0_var(--trt-borda),-6px_0_8px_-6px_color-mix(in_oklab,var(--trt-texto)_30%,transparent)]";
+/** Borda (só a linha, sem sombra) na beirada das colunas fixas, separando do que rola por baixo. */
+const SOMBRA_FIXA_ESQUERDA = "shadow-[inset_-1px_0_0_var(--trt-borda)]";
+const SOMBRA_FIXA_DIREITA = "shadow-[inset_1px_0_0_var(--trt-borda)]";
 /** Fundos opacos das células fixas (equivalentes às cores com transparência da linha). */
 const FUNDO_FIXO_SELECIONADO = "bg-[color-mix(in_oklab,var(--trt-primaria)_10%,var(--trt-fundo))]";
 const FUNDO_FIXO_HOVER =
@@ -582,20 +580,27 @@ export function DataTable<TData extends RowData, TValue>({
     return [...itens.slice(0, posicao), extra, ...itens.slice(posicao)];
   }
   const qtdGruposCabecalho = table.getHeaderGroups().length;
+  const temBarra = !!(
+    enableGlobalFilter ||
+    enableColumnVisibility ||
+    enableColumnPinning ||
+    onLayoutChange ||
+    toolbarActions ||
+    filtros
+  );
 
   return (
     <div
       ref={raizRef}
       style={variaveisDeCor(cores)}
-      className={`overflow-hidden rounded-2xl border border-(--trt-borda) bg-(--trt-fundo) text-(--trt-texto) shadow-sm ${className}`}
+      // Sem overflow-hidden: o menu "Colunas" e as dicas saem da tabela (com
+      // poucas linhas eram cortados na borda). Os cantos ficam por conta de
+      // quem encosta neles: a barra e o rodapé não têm fundo próprio; sem a
+      // barra, a área da tabela recorta o cabeçalho (rounded-t-2xl abaixo).
+      className={`rounded-2xl border border-(--trt-borda) bg-(--trt-fundo) text-(--trt-texto) shadow-sm ${className}`}
     >
       {/* ── Barra superior: busca global + menu de colunas ── */}
-      {(enableGlobalFilter ||
-        enableColumnVisibility ||
-        enableColumnPinning ||
-        onLayoutChange ||
-        toolbarActions ||
-        filtros) && (
+      {temBarra && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-(--trt-borda) px-4 py-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {enableGlobalFilter ? (
@@ -676,7 +681,7 @@ export function DataTable<TData extends RowData, TValue>({
       )}
 
       {/* ── Tabela ── */}
-      <div className="overflow-x-auto">
+      <div className={`overflow-x-auto ${temBarra ? "" : "rounded-t-2xl"}`}>
         <table
           className={`w-full border-collapse text-sm ${temElastica || larguraExata ? "table-fixed" : ""} ${
             table.getState().columnSizingInfo.isResizingColumn ? "cursor-col-resize select-none" : ""

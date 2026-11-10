@@ -99,6 +99,14 @@ Pontos do código que não são óbvios:
   O `layoutSalvo` é lido na montagem e, se chegar depois, aplicado uma
   única vez e só se o usuário não mexeu: não troque por "aplicar sempre
   que a prop mudar", porque o eco do servidor desfaria mudanças recentes.
+- **Sem `overflow-hidden` na raiz** (v0.4.1): o menu Colunas e as dicas
+  saem da caixa da tabela (com poucas linhas eram cortados na borda). Os
+  cantos arredondados não dependem dele: barra e rodapé não têm fundo
+  próprio, e sem a barra a área da tabela recorta o topo (`rounded-t-2xl`).
+  Não volte o `overflow-hidden` na raiz; fundo novo encostando num canto
+  precisa do próprio arredondamento.
+- **Borda da coluna fixa** (v0.4.1, decisão do dono): só a linha de 1px
+  (`inset` na cor da borda), **sem sombra**.
 - **Colunas fixas** usam `position: sticky`. Decisão do dono (v0.4.0):
   coluna fixa **não tem alça de mover nem de largura** e fica sempre com o
   `size` do código (`larguraDoCodigo`), ignorando o `columnSizing` dela

@@ -356,8 +356,8 @@ var ALINHAMENTO = {
   center: "text-center",
   right: "text-right"
 };
-var SOMBRA_FIXA_ESQUERDA = "shadow-[inset_-1px_0_0_var(--trt-borda),6px_0_8px_-6px_color-mix(in_oklab,var(--trt-texto)_30%,transparent)]";
-var SOMBRA_FIXA_DIREITA = "shadow-[inset_1px_0_0_var(--trt-borda),-6px_0_8px_-6px_color-mix(in_oklab,var(--trt-texto)_30%,transparent)]";
+var SOMBRA_FIXA_ESQUERDA = "shadow-[inset_-1px_0_0_var(--trt-borda)]";
+var SOMBRA_FIXA_DIREITA = "shadow-[inset_1px_0_0_var(--trt-borda)]";
 var FUNDO_FIXO_SELECIONADO = "bg-[color-mix(in_oklab,var(--trt-primaria)_10%,var(--trt-fundo))]";
 var FUNDO_FIXO_HOVER = "group-hover/linha:bg-[color-mix(in_oklab,var(--trt-fundo-cabecalho)_60%,var(--trt-fundo))]";
 var FUNDO_FIXO_HOVER_CLICAVEL = "group-hover/linha:bg-(--trt-fundo-cabecalho) group-focus/linha:bg-(--trt-fundo-cabecalho)";
@@ -630,14 +630,15 @@ function DataTable({
     return [...itens.slice(0, posicao), extra, ...itens.slice(posicao)];
   }
   const qtdGruposCabecalho = table.getHeaderGroups().length;
+  const temBarra = !!(enableGlobalFilter || enableColumnVisibility || enableColumnPinning || onLayoutChange || toolbarActions || filtros);
   return /* @__PURE__ */ jsxs2(
     "div",
     {
       ref: raizRef,
       style: variaveisDeCor(cores),
-      className: `overflow-hidden rounded-2xl border border-(--trt-borda) bg-(--trt-fundo) text-(--trt-texto) shadow-sm ${className}`,
+      className: `rounded-2xl border border-(--trt-borda) bg-(--trt-fundo) text-(--trt-texto) shadow-sm ${className}`,
       children: [
-        (enableGlobalFilter || enableColumnVisibility || enableColumnPinning || onLayoutChange || toolbarActions || filtros) && /* @__PURE__ */ jsxs2("div", { className: "flex flex-wrap items-center justify-between gap-3 border-b border-(--trt-borda) px-4 py-3", children: [
+        temBarra && /* @__PURE__ */ jsxs2("div", { className: "flex flex-wrap items-center justify-between gap-3 border-b border-(--trt-borda) px-4 py-3", children: [
           /* @__PURE__ */ jsxs2("div", { className: "flex min-w-0 flex-1 flex-wrap items-center gap-2", children: [
             enableGlobalFilter ? /* @__PURE__ */ jsxs2("div", { className: "relative min-w-0 flex-1 sm:max-w-xs", children: [
               /* @__PURE__ */ jsx2(
@@ -710,7 +711,7 @@ function DataTable({
             )
           ] })
         ] }),
-        /* @__PURE__ */ jsx2("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxs2(
+        /* @__PURE__ */ jsx2("div", { className: `overflow-x-auto ${temBarra ? "" : "rounded-t-2xl"}`, children: /* @__PURE__ */ jsxs2(
           "table",
           {
             className: `w-full border-collapse text-sm ${temElastica || larguraExata ? "table-fixed" : ""} ${table.getState().columnSizingInfo.isResizingColumn ? "cursor-col-resize select-none" : ""}`,
