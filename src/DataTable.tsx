@@ -82,6 +82,13 @@ declare module "@tanstack/react-table" {
      * são só proporções: o navegador reparte a sobra entre todas as colunas.
      */
     elastica?: boolean;
+    /**
+     * `false` tira a coluna do menu Colunas (nome do Material React Table).
+     * O usuário não a oculta nem a fixa/solta: ela fica como o código definiu
+     * (`initialColumnVisibility`, `initialState.columnPinning`), mesmo que um
+     * layout salvo diga outra coisa. Útil para a coluna de ações. Padrão: `true`.
+     */
+    visibleInShowHideMenu?: boolean;
   }
 }
 
@@ -245,15 +252,17 @@ export interface DataTableProps<TData extends RowData, TValue> {
   /** Espera, em ms, sem mudanças antes de chamar `onLayoutChange`. Padrão: 3000. */
   atrasoLayoutMs?: number;
   /**
-   * Fixar colunas à esquerda ou à direita: elas não rolam na horizontal. O
-   * usuário fixa e solta pelo menu Colunas. Para impedir uma coluna, use
-   * `enablePinning: false` nela. Padrão: `false`.
+   * Deixa o usuário fixar e soltar colunas pelo menu Colunas (botões ⇤ e ⇥).
+   * Colunas fixas não rolam na horizontal. Para fixar só pelo código, sem os
+   * botões, use apenas `initialState.columnPinning`. Para impedir uma coluna,
+   * use `enablePinning: false` nela. Padrão: `false`.
    */
   enableColumnPinning?: boolean;
   /**
    * Estado inicial, no formato do Material React Table. Por enquanto:
-   * `columnPinning: { left: ["nome"], right: ["action"] }` (vale com
-   * `enableColumnPinning`; ids de colunas que não existem são ignorados).
+   * `columnPinning: { left: ["nome"], right: ["action"] }`. Vale mesmo sem
+   * `enableColumnPinning` (aí a fixação é só do código e o usuário não a
+   * muda); ids de colunas que não existem são ignorados.
    */
   initialState?: { columnPinning?: ColumnPinningState };
 }
@@ -309,9 +318,9 @@ export function DataTable<TData extends RowData, TValue>({
   // Valida o JSON salvo contra as colunas atuais (coluna removida é
   // ignorada; coluna nova fica com o padrão).
   const infoColunas = colunasFolha(columns, LARGURA_MINIMA_COLUNA);
-  const fixasPadrao: ColumnPinningState = enableColumnPinning
-    ? limparFixas(initialState?.columnPinning, infoColunas)
-    : { left: [], right: [] };
+  // Fixas do código valem mesmo sem `enableColumnPinning` (essa prop só
+  // libera os botões de fixar/soltar no menu).
+  const fixasPadrao = limparFixas(initialState?.columnPinning, infoColunas);
   const calcularLayout = (bruto: unknown) =>
     estadoDoLayout(
       bruto,
@@ -478,12 +487,14 @@ export function DataTable<TData extends RowData, TValue>({
   const ultima = Math.min((pagination.pageIndex + 1) * pagination.pageSize, totalFiltrado);
   const temSelecao = enableRowSelection !== false;
   const qtdSelecionadas = temSelecao ? table.getSelectedRowModel().rows.length : 0;
-  const fixasEsquerda = enableColumnPinning ? table.getLeftVisibleLeafColumns() : [];
-  const fixasDireita = enableColumnPinning ? table.getRightVisibleLeafColumns() : [];
+  // O estado de fixação só tem colunas quando o código (`initialState`) ou o
+  // usuário (com `enableColumnPinning`) fixou alguma: ele é a fonte da verdade.
+  const fixasEsquerda = table.getLeftVisibleLeafColumns();
+  const fixasDireita = table.getRightVisibleLeafColumns();
   const temFixas = fixasEsquerda.length > 0 || fixasDireita.length > 0;
   // Coluna fixa nunca é elástica: o `sticky` precisa da largura exata dela.
   const ehElastica = (c: Column<TData, unknown>) =>
-    !!c.columnDef.meta?.elastica && !(enableColumnPinning && c.getIsPinned());
+    !!c.columnDef.meta?.elastica && !c.getIsPinned();
   // Com coluna elástica: layout fixo (larguras exatas) e largura mínima da
   // tabela = soma dos `size` — abaixo disso, rola na horizontal.
   const temElastica = table.getVisibleLeafColumns().some(ehElastica);
@@ -494,7 +505,7 @@ export function DataTable<TData extends RowData, TValue>({
   // direita, para elas ficarem encostadas na borda). Sem ela, o layout fixo
   // repartiria a sobra entre todas as colunas.
   const temPreenchimento = larguraExata && !temElastica;
-  const ehFixa = (c: Column<TData, unknown>) => enableColumnPinning && !!c.getIsPinned();
+  const ehFixa = (c: Column<TData, unknown>) => !!c.getIsPinned();
   // Coluna fixa fica sempre com o `size` do código: não redimensiona nem
   // usa a largura que o usuário tinha dado antes de fixá-la (ao soltar,
   // ela volta para essa largura).
@@ -533,7 +544,7 @@ export function DataTable<TData extends RowData, TValue>({
     ...table.getRightVisibleLeafColumns(),
   ].map((c) => c.id);
   const ladoDe = (id: string) =>
-    (enableColumnPinning ? table.getColumn(id)?.getIsPinned() : false) || "centro";
+    table.getColumn(id)?.getIsPinned() || "centro";
   const ultimaEsquerda = fixasEsquerda[fixasEsquerda.length - 1]?.id;
   const primeiraDireita = fixasDireita[0]?.id;
   // A coluna das caixas acompanha as fixas à esquerda (senão ficaria por baixo delas).
@@ -541,7 +552,7 @@ export function DataTable<TData extends RowData, TValue>({
 
   /** Posição `sticky` e borda/sombra da coluna fixa (ou nada, se não for fixa). */
   function fixacao(column: Column<TData, unknown>): { style: React.CSSProperties; classe: string } {
-    const lado = enableColumnPinning ? column.getIsPinned() : false;
+    const lado = column.getIsPinned();
     if (lado === "left") {
       return {
         style: { position: "sticky", left: deslocamento.get(column.id) ?? 0 },
@@ -575,7 +586,7 @@ export function DataTable<TData extends RowData, TValue>({
     extra: React.ReactNode,
   ): React.ReactNode[] {
     if (!extra) return itens;
-    const i = colunasDaLinha.findIndex((c) => enableColumnPinning && c.getIsPinned() === "right");
+    const i = colunasDaLinha.findIndex((c) => c.getIsPinned() === "right");
     const posicao = i < 0 ? itens.length : i;
     return [...itens.slice(0, posicao), extra, ...itens.slice(posicao)];
   }
@@ -1120,7 +1131,10 @@ function BotaoPagina({
   );
 }
 
-/** Menu de colunas: mostrar/ocultar e, com `fixar`, fixar à esquerda/direita. */
+/**
+ * Menu de colunas: mostrar/ocultar e, com `fixar`, fixar à esquerda/direita.
+ * Coluna com `meta.visibleInShowHideMenu: false` não aparece.
+ */
 function MenuColunas<TData extends RowData>({
   table,
   ocultar,
@@ -1161,7 +1175,15 @@ function MenuColunas<TData extends RowData>({
 
   const colunas = table
     .getAllLeafColumns()
+    .filter((c) => c.columnDef.meta?.visibleInShowHideMenu !== false)
     .filter((c) => (ocultar && c.getCanHide()) || (fixar && c.getCanPin()));
+  // "Mostrar/Ocultar todas" só mexem nas colunas do menu: uma coluna fora
+  // dele (ex.: ações) não pode sumir sem o usuário ter como trazê-la de volta.
+  const mostrarTodas = (visivel: boolean) =>
+    table.setColumnVisibility((v) => ({
+      ...v,
+      ...Object.fromEntries(colunas.filter((c) => c.getCanHide()).map((c) => [c.id, visivel])),
+    }));
   if (colunas.length === 0) return null;
 
   const ocultas = ocultar ? colunas.filter((c) => !c.getIsVisible()).length : 0;
@@ -1195,14 +1217,14 @@ function MenuColunas<TData extends RowData>({
             <div className="flex gap-1 border-b border-(--trt-borda) pb-2">
               <button
                 type="button"
-                onClick={() => table.toggleAllColumnsVisible(true)}
+                onClick={() => mostrarTodas(true)}
                 className="flex-1 rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)"
               >
                 Mostrar todas
               </button>
               <button
                 type="button"
-                onClick={() => table.toggleAllColumnsVisible(false)}
+                onClick={() => mostrarTodas(false)}
                 className="flex-1 rounded-md px-2 py-1 text-xs font-medium text-(--trt-texto)/70 transition-colors hover:bg-(--trt-fundo-cabecalho)"
               >
                 Ocultar todas

@@ -194,7 +194,7 @@ test("initialState.columnPinning: fixas à esquerda e à direita, id inexistente
   assert.match(html, /<td style="position:sticky;left:0"[^>]*>b1<\/td><td[^>]*>a1/);
 });
 
-test("initialState.columnPinning é ignorado sem enableColumnPinning", () => {
+test("initialState.columnPinning vale sem enableColumnPinning, sem botões de fixar no menu", () => {
   const html = renderToStaticMarkup(
     createElement(DataTable, {
       columns: colunas4,
@@ -202,8 +202,41 @@ test("initialState.columnPinning é ignorado sem enableColumnPinning", () => {
       initialState: { columnPinning: { left: ["b"], right: ["c"] } },
     }),
   );
-  assert.equal(ordemTh(html), "A,B,C,D");
-  assert.doesNotMatch(html, /sticky/);
+  assert.equal(ordemTh(html), "B,A,D,C");
+  assert.match(html, /sticky/);
+});
+
+test("sem enableColumnPinning, layout salvo não muda as fixas do código", () => {
+  const html = renderToStaticMarkup(
+    createElement(DataTable, {
+      columns: colunas4,
+      data: linha4,
+      initialState: { columnPinning: { right: ["c"] } },
+      layoutSalvo: { versao: 1, colunasFixas: { left: ["a"], right: [] } },
+    }),
+  );
+  assert.equal(ordemTh(html), "A,B,D,C");
+});
+
+test("visibleInShowHideMenu: false — fixa e visível como no código, mesmo com layout salvo dizendo outra coisa", () => {
+  const cols = colunas4.map((c) =>
+    c.accessorKey === "d" ? { ...c, meta: { ...c.meta, visibleInShowHideMenu: false } } : c,
+  );
+  const html = renderToStaticMarkup(
+    createElement(DataTable, {
+      columns: cols,
+      data: linha4,
+      enableColumnPinning: true,
+      initialState: { columnPinning: { right: ["d"] } },
+      layoutSalvo: {
+        versao: 1,
+        colunasFixas: { left: ["d", "a"], right: ["b"] },
+        colunasVisiveis: { d: false },
+      },
+    }),
+  );
+  // A do usuário à esquerda; à direita, B do usuário e D (do código) no fim.
+  assert.equal(ordemTh(html), "A,C,B,D");
 });
 
 test("coluna com enablePinning: false não é fixada", () => {

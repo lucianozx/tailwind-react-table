@@ -8,7 +8,7 @@ biblioteca de ícones (os ícones são SVG embutidos).
 Inspirada no [Material React Table](https://www.material-react-table.com/);
 os recursos de lá serão trazidos aos poucos, escolhidos um a um.
 
-## O que já faz (v0.4.0)
+## O que já faz (v0.5.0)
 
 - **Busca global** no topo, em todas as colunas visíveis, sem diferenciar
   maiúsculas nem acentos ("sao" acha "São").
@@ -35,7 +35,9 @@ os recursos de lá serão trazidos aos poucos, escolhidos um a um.
   - **Fixar colunas** (`enableColumnPinning`, v0.3.0): colunas presas à
     esquerda ou à direita, que não rolam na horizontal. O usuário fixa e
     solta pelo menu Colunas (botões ⇤ e ⇥); o padrão vem de
-    `initialState.columnPinning`.
+    `initialState.columnPinning`. Desde a v0.5.0, o `initialState` fixa
+    colunas mesmo sem `enableColumnPinning`: aí só o código fixa, e o menu
+    não mostra os botões.
   - **Layout salvo** (`layoutSalvo` + `onLayoutChange`): a tabela entrega
     num JSON a ordenação, a ordem, as larguras e as colunas visíveis, 3 s
     depois da última mudança, para você gravar no banco; e abre do jeito
@@ -56,18 +58,18 @@ versão quando você troca a tag no `package.json`; atualizações na tabela nã
 entram sozinhas.
 
 ```bash
-npm install github:lucianozx/tailwind-react-table#v0.4.1 @tanstack/react-table@^8.20
+npm install github:lucianozx/tailwind-react-table#v0.5.0 @tanstack/react-table@^8.20
 ```
 
 No `package.json` do projeto fica assim:
 
 ```json
 "dependencies": {
-  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.4.1"
+  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.5.0"
 }
 ```
 
-Para atualizar: troque `#v0.4.1` pela tag nova e rode `npm install`.
+Para atualizar: troque `#v0.5.0` pela tag nova e rode `npm install`.
 
 > Repositório privado: quem instala (sua máquina, o servidor de build, o CI)
 > precisa ter acesso a ele no GitHub (chave SSH ou token). Quando o
@@ -184,8 +186,8 @@ valores padrão.
 | `onSelecaoChange` | `(linhas: T[]) => void` | — | Recebe todas as linhas selecionadas a cada mudança |
 | `enableColumnResizing` | `boolean` | `false` | Redimensionar colunas arrastando a borda do cabeçalho |
 | `enableColumnOrdering` | `boolean` | `false` | Reordenar colunas arrastando a alça do cabeçalho |
-| `enableColumnPinning` | `boolean` | `false` | Fixar colunas à esquerda/direita (menu Colunas) |
-| `initialState` | `{ columnPinning?: { left?: string[]; right?: string[] } }` | — | Colunas fixas de início (formato do MRT) |
+| `enableColumnPinning` | `boolean` | `false` | O usuário fixa e solta colunas pelo menu Colunas (botões ⇤ ⇥) |
+| `initialState` | `{ columnPinning?: { left?: string[]; right?: string[] } }` | — | Colunas fixas pelo código (formato do MRT); vale com ou sem `enableColumnPinning` |
 | `layoutSalvo` | `LayoutTabela \| null` | — | JSON gravado antes: a tabela abre com esse layout |
 | `onLayoutChange` | `(layout, "salvar") \| (null, "delete")` | — | Grava o layout depois da espera; `"delete"` vem do botão "Formato padrão" |
 | `atrasoLayoutMs` | `number` | `3000` | Espera sem mudanças antes do `onLayoutChange` |
@@ -234,7 +236,24 @@ const [selecionados, setSelecionados] = useState<Pedido[]>([]);
 - Os ids são os das colunas (`id` ou `accessorKey`). Id que não existe é
   ignorado; uma coluna listada nos dois lados fica só à esquerda.
 - Para impedir que uma coluna seja fixada: `enablePinning: false` nela.
-- Sem `enableColumnPinning`, o `initialState.columnPinning` é ignorado.
+- **Fixar só pelo código** (v0.5.0): sem `enableColumnPinning`, o
+  `initialState.columnPinning` continua valendo, mas o menu Colunas não
+  tem os botões ⇤ ⇥ e o usuário não fixa nem solta nada. O
+  `enableColumnPinning` só libera esses botões.
+
+  ```tsx
+  <DataTable initialState={{ columnPinning: { right: ["action"] } }} ... />
+  ```
+- **Coluna fora do menu** (v0.5.0): com `meta: { visibleInShowHideMenu: false }`,
+  a coluna não aparece no menu Colunas (nome do MRT). Ela fica visível e
+  fixa como o código definiu, mesmo que um layout salvo diga outra coisa,
+  e "Mostrar todas"/"Ocultar todas" não mexem nela. Bom para a coluna de
+  ações:
+
+  ```tsx
+  { id: "action", header: "Ações", size: 80, enableHiding: false,
+    meta: { visibleInShowHideMenu: false }, cell: ... }
+  ```
 - **Coluna fixa não muda de lugar nem de largura** (v0.4.0): ela não tem a
   alça de mover nem a de largura, e fica sempre com o `size` do código,
   mesmo que o usuário a tivesse alargado antes de fixar. Ao soltar, ela
@@ -306,6 +325,10 @@ O `onLayoutChange` recebe dois parâmetros:
   (`initialSorting`, ordem e `size` das `columns`, `initialColumnVisibility`
   e `initialState.columnPinning`).
 
+> **Mudança na v0.5.0:** o `initialState.columnPinning` passou a valer
+> mesmo sem `enableColumnPinning` (antes era ignorado). Quem passava o
+> `initialState` sem ligar a fixação vai ver as colunas fixas.
+
 > **Mudança na v0.4.0:** antes o callback recebia só o layout. Quem vem
 > da v0.3.x precisa tratar o `"delete"`; o TypeScript aponta onde, porque
 > com `"delete"` o primeiro parâmetro é `null`.
@@ -362,6 +385,7 @@ mas o banco não deve aceitar qualquer coisa.
 | `filterText: (linha, valor) => string` | O que a busca enxerga na coluna (ex.: data ISO exibida como `26/07/2026`) |
 | `wrap: true` | Quebra linha em vez de cortar com "…" |
 | `elastica: true` | A coluna fica com a sobra de largura; as outras ficam exatamente com o `size` |
+| `visibleInShowHideMenu: false` | Tira a coluna do menu Colunas; visibilidade e fixação ficam as do código |
 
 Para tirar uma coluna da busca, use `enableGlobalFilter: false` na própria
 coluna; para impedir que seja ocultada, `enableHiding: false`.

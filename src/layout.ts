@@ -46,6 +46,12 @@ interface InfoColuna {
   podeOrdenar: boolean;
   podeOcultar: boolean;
   podeFixar: boolean;
+  /**
+   * `meta.visibleInShowHideMenu: false`: fora do menu Colunas, o usuário não
+   * oculta nem fixa/solta a coluna, então visibilidade e fixação dela vêm
+   * sempre do código, nunca do JSON salvo.
+   */
+  foraDoMenu: boolean;
   larguraMinima: number;
   larguraMaxima: number;
 }
@@ -82,11 +88,13 @@ export function colunasFolha<TData extends RowData, TValue>(
         (typeof def.header === "string" ? def.header : undefined);
       if (!id) continue;
       const minima = def.minSize ?? larguraMinimaPadrao;
+      const foraDoMenu = def.meta?.visibleInShowHideMenu === false;
       saida.push({
         id,
         podeOrdenar: def.enableSorting !== false,
-        podeOcultar: def.enableHiding !== false,
+        podeOcultar: def.enableHiding !== false && !foraDoMenu,
         podeFixar: def.enablePinning !== false,
+        foraDoMenu,
         larguraMinima: minima,
         larguraMaxima: Math.max(minima, Math.min(def.maxSize ?? LARGURA_TETO, LARGURA_TETO)),
       });
@@ -199,7 +207,16 @@ export function estadoDoLayout(
 
   let columnPinning = padrao.columnPinning;
   if (permitido.fixar && ehObjeto(bruto.colunasFixas)) {
-    columnPinning = limparFixas(bruto.colunasFixas, colunas);
+    const salvas = limparFixas(bruto.colunasFixas, colunas);
+    // Colunas fora do menu ficam onde o código as pôs: no início das fixas
+    // à esquerda e no fim das fixas à direita.
+    const fora = new Set(colunas.filter((c) => c.foraDoMenu).map((c) => c.id));
+    const doCodigo = (lista: string[] | undefined) => (lista ?? []).filter((id) => fora.has(id));
+    const doUsuario = (lista: string[] | undefined) => (lista ?? []).filter((id) => !fora.has(id));
+    columnPinning = {
+      left: [...doCodigo(padrao.columnPinning.left), ...doUsuario(salvas.left)],
+      right: [...doUsuario(salvas.right), ...doCodigo(padrao.columnPinning.right)],
+    };
   }
 
   return { sorting, columnOrder, columnSizing, columnVisibility, columnPinning };

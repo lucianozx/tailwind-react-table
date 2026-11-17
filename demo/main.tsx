@@ -14,7 +14,7 @@ const CHAVE_CONFIG = "trt-demo:config";
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const dataBR = (iso: string) => iso.split("-").reverse().join("/");
 
-function criarColunas(elastica: boolean): ColumnDef<Cliente, any>[] {
+function criarColunas(elastica: boolean, acoesForaDoMenu: boolean): ColumnDef<Cliente, any>[] {
   return [
     // Como no exemplo do MRT: o id não pode ser fixado.
     { accessorKey: "id", header: "Código", size: 110, enablePinning: false },
@@ -57,7 +57,7 @@ function criarColunas(elastica: boolean): ColumnDef<Cliente, any>[] {
       enableSorting: false,
       enableGlobalFilter: false,
       enableHiding: false,
-      meta: { label: "Ações", align: "center" },
+      meta: { label: "Ações", align: "center", visibleInShowHideMenu: !acoesForaDoMenu },
       cell: ({ row }) => (
         <button
           type="button"
@@ -89,6 +89,7 @@ interface Config {
   enableColumnOrdering: boolean;
   enableColumnPinning: boolean;
   fixasIniciais: string;
+  acoesForaDoMenu: boolean;
   elastica: boolean;
   linhaClicavel: boolean;
   esmaecerInativos: boolean;
@@ -111,6 +112,7 @@ const CONFIG_PADRAO: Config = {
   enableColumnOrdering: true,
   enableColumnPinning: true,
   fixasIniciais: "", // sem initialState: nenhuma coluna fixa de início
+  acoesForaDoMenu: false,
   elastica: false,
   linhaClicavel: true,
   esmaecerInativos: false,
@@ -120,7 +122,7 @@ const CONFIG_PADRAO: Config = {
   ordenacaoInicial: false,
   autosave: true,
   atraso: 3000,
-  paginacao: 25,
+  paginacao: 10,
   paleta: "Padrão (#123F36)",
 };
 
@@ -136,13 +138,12 @@ function lerJSON<T>(chave: string): T | null {
 function App() {
   const [config, setConfig] = React.useState<Config>(() => {
     const salva = { ...CONFIG_PADRAO, ...lerJSON<Partial<Config>>(CHAVE_CONFIG) };
-    // Opções guardadas no navegador com um padrão antigo passam para o atual
-    // (sem colunas fixas). Até a v0.3.0 a coluna de ações se chamava "acoes".
-    // Valor digitado à mão é mantido.
+    // Opções guardadas no navegador com o padrão da v0.3.0 passam para o
+    // atual (sem colunas fixas). Até a v0.3.0 a coluna de ações se chamava
+    // "acoes". Valor digitado à mão é mantido.
     const PADROES_ANTIGOS = [
       '{ "left": ["teste", "nome"], "right": ["acoes"] }',
       '{ "left": ["teste", "nome"], "right": ["action"] }',
-      '{ "right": ["action"] }',
     ];
     const fixas = PADROES_ANTIGOS.includes(salva.fixasIniciais)
       ? CONFIG_PADRAO.fixasIniciais
@@ -178,7 +179,10 @@ function App() {
     erroFixas = "JSON inválido";
   }
 
-  const colunas = React.useMemo(() => criarColunas(config.elastica), [config.elastica]);
+  const colunas = React.useMemo(
+    () => criarColunas(config.elastica, config.acoesForaDoMenu),
+    [config.elastica, config.acoesForaDoMenu],
+  );
   const dados = React.useMemo(
     () =>
       situacao === "todos" ? CLIENTES : CLIENTES.filter((c) => c.ativo === (situacao === "ativos")),
@@ -222,9 +226,11 @@ function App() {
           <Opcao recuo rotulo="…só clientes ativos" valor={config.soAtivosSelecionaveis} onChange={(v) => mudar("soAtivosSelecionaveis", v)} />
           <Opcao rotulo="Redimensionar colunas" valor={config.enableColumnResizing} onChange={(v) => mudar("enableColumnResizing", v)} />
           <Opcao rotulo="Reordenar colunas" valor={config.enableColumnOrdering} onChange={(v) => mudar("enableColumnOrdering", v)} />
-          <Opcao rotulo="Fixar colunas" valor={config.enableColumnPinning} onChange={(v) => mudar("enableColumnPinning", v)} />
-          <label className="ml-6 flex flex-col gap-1">
-            <span className="text-xs text-zinc-500">initialState.columnPinning</span>
+          <Opcao rotulo="Fixar pelo menu (botões ⇤ ⇥)" valor={config.enableColumnPinning} onChange={(v) => mudar("enableColumnPinning", v)} />
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-zinc-500">
+              initialState.columnPinning (fixa pelo código, com ou sem os botões)
+            </span>
             <input
               defaultValue={config.fixasIniciais}
               placeholder='{ "right": ["action"] }'
@@ -236,6 +242,7 @@ function App() {
               ids: id, nome, email, telefone, cidade, estado, ativo, valor, pedidos, cadastro, action
             </span>
           </label>
+          <Opcao rotulo="Ações fora do menu Colunas (visibleInShowHideMenu)" valor={config.acoesForaDoMenu} onChange={(v) => mudar("acoesForaDoMenu", v)} />
           <Opcao rotulo="Coluna Cliente elástica" valor={config.elastica} onChange={(v) => mudar("elastica", v)} />
         </Grupo>
 

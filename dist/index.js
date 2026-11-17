@@ -120,11 +120,13 @@ function colunasFolha(columns, larguraMinimaPadrao) {
       const id = def.id ?? (typeof accessorKey === "string" ? accessorKey.replace(/\./g, "_") : void 0) ?? (typeof def.header === "string" ? def.header : void 0);
       if (!id) continue;
       const minima = def.minSize ?? larguraMinimaPadrao;
+      const foraDoMenu = def.meta?.visibleInShowHideMenu === false;
       saida.push({
         id,
         podeOrdenar: def.enableSorting !== false,
-        podeOcultar: def.enableHiding !== false,
+        podeOcultar: def.enableHiding !== false && !foraDoMenu,
         podeFixar: def.enablePinning !== false,
+        foraDoMenu,
         larguraMinima: minima,
         larguraMaxima: Math.max(minima, Math.min(def.maxSize ?? LARGURA_TETO, LARGURA_TETO))
       });
@@ -205,7 +207,14 @@ function estadoDoLayout(bruto, colunas, padrao, permitido) {
   }
   let columnPinning = padrao.columnPinning;
   if (permitido.fixar && ehObjeto(bruto.colunasFixas)) {
-    columnPinning = limparFixas(bruto.colunasFixas, colunas);
+    const salvas = limparFixas(bruto.colunasFixas, colunas);
+    const fora = new Set(colunas.filter((c) => c.foraDoMenu).map((c) => c.id));
+    const doCodigo = (lista) => (lista ?? []).filter((id) => fora.has(id));
+    const doUsuario = (lista) => (lista ?? []).filter((id) => !fora.has(id));
+    columnPinning = {
+      left: [...doCodigo(padrao.columnPinning.left), ...doUsuario(salvas.left)],
+      right: [...doUsuario(salvas.right), ...doCodigo(padrao.columnPinning.right)]
+    };
   }
   return { sorting, columnOrder, columnSizing, columnVisibility, columnPinning };
 }
@@ -421,7 +430,7 @@ function DataTable({
   initialState
 }) {
   const infoColunas = colunasFolha(columns, LARGURA_MINIMA_COLUNA);
-  const fixasPadrao = enableColumnPinning ? limparFixas(initialState?.columnPinning, infoColunas) : { left: [], right: [] };
+  const fixasPadrao = limparFixas(initialState?.columnPinning, infoColunas);
   const calcularLayout = (bruto) => estadoDoLayout(
     bruto,
     infoColunas,
@@ -567,14 +576,14 @@ function DataTable({
   const ultima = Math.min((pagination.pageIndex + 1) * pagination.pageSize, totalFiltrado);
   const temSelecao = enableRowSelection !== false;
   const qtdSelecionadas = temSelecao ? table.getSelectedRowModel().rows.length : 0;
-  const fixasEsquerda = enableColumnPinning ? table.getLeftVisibleLeafColumns() : [];
-  const fixasDireita = enableColumnPinning ? table.getRightVisibleLeafColumns() : [];
+  const fixasEsquerda = table.getLeftVisibleLeafColumns();
+  const fixasDireita = table.getRightVisibleLeafColumns();
   const temFixas = fixasEsquerda.length > 0 || fixasDireita.length > 0;
-  const ehElastica = (c) => !!c.columnDef.meta?.elastica && !(enableColumnPinning && c.getIsPinned());
+  const ehElastica = (c) => !!c.columnDef.meta?.elastica && !c.getIsPinned();
   const temElastica = table.getVisibleLeafColumns().some(ehElastica);
   const larguraExata = enableColumnResizing || temFixas;
   const temPreenchimento = larguraExata && !temElastica;
-  const ehFixa = (c) => enableColumnPinning && !!c.getIsPinned();
+  const ehFixa = (c) => !!c.getIsPinned();
   const larguraDoCodigo = (c) => c.columnDef.size ?? 150;
   const larguraDaColuna = (c) => ehFixa(c) ? larguraDoCodigo(c) : larguraExata ? c.getSize() : c.columnDef.size ?? 150;
   const deslocamento = /* @__PURE__ */ new Map();
@@ -598,12 +607,12 @@ function DataTable({
     ...table.getCenterVisibleLeafColumns(),
     ...table.getRightVisibleLeafColumns()
   ].map((c) => c.id);
-  const ladoDe = (id) => (enableColumnPinning ? table.getColumn(id)?.getIsPinned() : false) || "centro";
+  const ladoDe = (id) => table.getColumn(id)?.getIsPinned() || "centro";
   const ultimaEsquerda = fixasEsquerda[fixasEsquerda.length - 1]?.id;
   const primeiraDireita = fixasDireita[0]?.id;
   const selecaoFixa = temSelecao && fixasEsquerda.length > 0;
   function fixacao(column) {
-    const lado = enableColumnPinning ? column.getIsPinned() : false;
+    const lado = column.getIsPinned();
     if (lado === "left") {
       return {
         style: { position: "sticky", left: deslocamento.get(column.id) ?? 0 },
@@ -625,7 +634,7 @@ function DataTable({
   }
   function comPreenchimento(itens, colunasDaLinha, extra) {
     if (!extra) return itens;
-    const i = colunasDaLinha.findIndex((c) => enableColumnPinning && c.getIsPinned() === "right");
+    const i = colunasDaLinha.findIndex((c) => c.getIsPinned() === "right");
     const posicao = i < 0 ? itens.length : i;
     return [...itens.slice(0, posicao), extra, ...itens.slice(posicao)];
   }
@@ -1051,7 +1060,11 @@ function MenuColunas({
       document.removeEventListener("keydown", aoTeclar);
     };
   }, [aberto]);
-  const colunas = table.getAllLeafColumns().filter((c) => ocultar && c.getCanHide() || fixar && c.getCanPin());
+  const colunas = table.getAllLeafColumns().filter((c) => c.columnDef.meta?.visibleInShowHideMenu !== false).filter((c) => ocultar && c.getCanHide() || fixar && c.getCanPin());
+  const mostrarTodas = (visivel) => table.setColumnVisibility((v) => ({
+    ...v,
+    ...Object.fromEntries(colunas.filter((c) => c.getCanHide()).map((c) => [c.id, visivel]))
+  }));
   if (colunas.length === 0) return null;
   const ocultas = ocultar ? colunas.filter((c) => !c.getIsVisible()).length : 0;
   return /* @__PURE__ */ jsxs2("div", { ref: containerRef, className: "relative", children: [
@@ -1081,7 +1094,7 @@ function MenuColunas({
               "button",
               {
                 type: "button",
-                onClick: () => table.toggleAllColumnsVisible(true),
+                onClick: () => mostrarTodas(true),
                 className: "flex-1 rounded-md px-2 py-1 text-xs font-medium text-(--trt-primaria) transition-colors hover:bg-(--trt-fundo-cabecalho)",
                 children: "Mostrar todas"
               }
@@ -1090,7 +1103,7 @@ function MenuColunas({
               "button",
               {
                 type: "button",
-                onClick: () => table.toggleAllColumnsVisible(false),
+                onClick: () => mostrarTodas(false),
                 className: "flex-1 rounded-md px-2 py-1 text-xs font-medium text-(--trt-texto)/70 transition-colors hover:bg-(--trt-fundo-cabecalho)",
                 children: "Ocultar todas"
               }

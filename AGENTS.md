@@ -105,6 +105,14 @@ Pontos do código que não são óbvios:
   próprio, e sem a barra a área da tabela recorta o topo (`rounded-t-2xl`).
   Não volte o `overflow-hidden` na raiz; fundo novo encostando num canto
   precisa do próprio arredondamento.
+- **Fixar pelo código x pelo usuário** (v0.5.0, decisão do dono): o
+  `initialState.columnPinning` vale sempre; o `enableColumnPinning` só
+  libera os botões ⇤ ⇥ no menu (e a fixação vinda do layout salvo). Por
+  isso o desenho das fixas lê só o estado (`getIsPinned`), sem checar a
+  prop. `meta.visibleInShowHideMenu: false` (nome do MRT) tira a coluna
+  do menu; em `layout.ts` ela vira `foraDoMenu`: não é ocultável pelo JSON
+  e a fixação dela vem sempre do código (início da esquerda, fim da
+  direita). "Mostrar/Ocultar todas" só mexem nas colunas do menu.
 - **Borda da coluna fixa** (v0.4.1, decisão do dono): só a linha de 1px
   (`inset` na cor da borda), **sem sombra**.
 - **Colunas fixas** usam `position: sticky`. Decisão do dono (v0.4.0):

@@ -83,6 +83,13 @@ declare module "@tanstack/react-table" {
          * são só proporções: o navegador reparte a sobra entre todas as colunas.
          */
         elastica?: boolean;
+        /**
+         * `false` tira a coluna do menu Colunas (nome do Material React Table).
+         * O usuário não a oculta nem a fixa/solta: ela fica como o código definiu
+         * (`initialColumnVisibility`, `initialState.columnPinning`), mesmo que um
+         * layout salvo diga outra coisa. Útil para a coluna de ações. Padrão: `true`.
+         */
+        visibleInShowHideMenu?: boolean;
     }
 }
 interface DataTableProps<TData extends RowData, TValue> {
@@ -162,15 +169,17 @@ interface DataTableProps<TData extends RowData, TValue> {
     /** Espera, em ms, sem mudanças antes de chamar `onLayoutChange`. Padrão: 3000. */
     atrasoLayoutMs?: number;
     /**
-     * Fixar colunas à esquerda ou à direita: elas não rolam na horizontal. O
-     * usuário fixa e solta pelo menu Colunas. Para impedir uma coluna, use
-     * `enablePinning: false` nela. Padrão: `false`.
+     * Deixa o usuário fixar e soltar colunas pelo menu Colunas (botões ⇤ e ⇥).
+     * Colunas fixas não rolam na horizontal. Para fixar só pelo código, sem os
+     * botões, use apenas `initialState.columnPinning`. Para impedir uma coluna,
+     * use `enablePinning: false` nela. Padrão: `false`.
      */
     enableColumnPinning?: boolean;
     /**
      * Estado inicial, no formato do Material React Table. Por enquanto:
-     * `columnPinning: { left: ["nome"], right: ["action"] }` (vale com
-     * `enableColumnPinning`; ids de colunas que não existem são ignorados).
+     * `columnPinning: { left: ["nome"], right: ["action"] }`. Vale mesmo sem
+     * `enableColumnPinning` (aí a fixação é só do código e o usuário não a
+     * muda); ids de colunas que não existem são ignorados.
      */
     initialState?: {
         columnPinning?: ColumnPinningState;
