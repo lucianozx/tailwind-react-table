@@ -8,7 +8,7 @@ biblioteca de ícones (os ícones são SVG embutidos).
 Inspirada no [Material React Table](https://www.material-react-table.com/);
 os recursos de lá serão trazidos aos poucos, escolhidos um a um.
 
-## O que já faz (v0.5.0)
+## O que já faz (v0.5.1)
 
 - **Busca global** no topo, em todas as colunas visíveis, sem diferenciar
   maiúsculas nem acentos ("sao" acha "São").
@@ -38,6 +38,9 @@ os recursos de lá serão trazidos aos poucos, escolhidos um a um.
     `initialState.columnPinning`. Desde a v0.5.0, o `initialState` fixa
     colunas mesmo sem `enableColumnPinning`: aí só o código fixa, e o menu
     não mostra os botões.
+  - **Última coluna elástica** (`ultimaColunaElastica`, v0.5.1): a última
+    coluna visível e não fixa fica com a sobra de largura, e acompanha a
+    posição quando o usuário reordena, oculta ou fixa colunas.
   - **Layout salvo** (`layoutSalvo` + `onLayoutChange`): a tabela entrega
     num JSON a ordenação, a ordem, as larguras e as colunas visíveis, 3 s
     depois da última mudança, para você gravar no banco; e abre do jeito
@@ -58,18 +61,18 @@ versão quando você troca a tag no `package.json`; atualizações na tabela nã
 entram sozinhas.
 
 ```bash
-npm install github:lucianozx/tailwind-react-table#v0.5.0 @tanstack/react-table@^8.20
+npm install github:lucianozx/tailwind-react-table#v0.5.1 @tanstack/react-table@^8.20
 ```
 
 No `package.json` do projeto fica assim:
 
 ```json
 "dependencies": {
-  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.5.0"
+  "tailwind-react-table": "github:lucianozx/tailwind-react-table#v0.5.1"
 }
 ```
 
-Para atualizar: troque `#v0.5.0` pela tag nova e rode `npm install`.
+Para atualizar: troque `#v0.5.1` pela tag nova e rode `npm install`.
 
 > Repositório privado: quem instala (sua máquina, o servidor de build, o CI)
 > precisa ter acesso a ele no GitHub (chave SSH ou token). Quando o
@@ -191,6 +194,7 @@ valores padrão.
 | `layoutSalvo` | `LayoutTabela \| null` | — | JSON gravado antes: a tabela abre com esse layout |
 | `onLayoutChange` | `(layout, "salvar") \| (null, "delete")` | — | Grava o layout depois da espera; `"delete"` vem do botão "Formato padrão" |
 | `atrasoLayoutMs` | `number` | `3000` | Espera sem mudanças antes do `onLayoutChange` |
+| `ultimaColunaElastica` | `boolean` | `false` | A última coluna visível e não fixa fica com a sobra de largura (segue a posição) |
 
 ### Seleção, largura e ordem das colunas
 
@@ -219,6 +223,21 @@ const [selecionados, setSelecionados] = useState<Pedido[]>([]);
   ou o `minSize` da coluna). A sobra vai para a coluna `elastica`, se
   houver (ela não tem alça); se não houver, vai para um espaço vazio no fim
   da tabela.
+- **Coluna elástica: por coluna ou por posição.**
+  - `meta: { elastica: true }` prende a sobra numa coluna escolhida no
+    código, onde quer que ela esteja.
+  - `ultimaColunaElastica` (v0.5.1) dá a sobra para a **última coluna
+    visível e não fixa**, na ordem da tela. Se o usuário arrastar outra
+    coluna para o fim, ocultar a última ou fixar/soltar colunas, a nova
+    última passa a ser a elástica, e a que saiu do fim volta para a
+    largura dela (a que o usuário deu, ou o `size`). Enquanto é a última,
+    ela não tem alça de largura e o mínimo dela é o `size` do código, não
+    uma largura que o usuário tenha dado antes: assim a tabela não fica
+    presa larga. Coluna fixa nunca é elástica; se todas forem fixas, não
+    há elástica e a sobra vai para o espaço vazio.
+  - As duas se somam: com as duas, as elásticas dividem a sobra. A prop
+    não entra no layout salvo (é configuração do código); a elástica é
+    recalculada a partir da ordem, da visibilidade e das fixas salvas.
 - Sem `onLayoutChange`, a largura e a ordem escolhidas valem só enquanto a
   tela estiver aberta. Para guardá-las, veja a seção abaixo.
 

@@ -91,6 +91,7 @@ interface Config {
   fixasIniciais: string;
   acoesForaDoMenu: boolean;
   elastica: boolean;
+  ultimaElastica: boolean;
   linhaClicavel: boolean;
   esmaecerInativos: boolean;
   filtroSituacao: boolean;
@@ -114,6 +115,7 @@ const CONFIG_PADRAO: Config = {
   fixasIniciais: "", // sem initialState: nenhuma coluna fixa de início
   acoesForaDoMenu: false,
   elastica: false,
+  ultimaElastica: false,
   linhaClicavel: true,
   esmaecerInativos: false,
   filtroSituacao: true,
@@ -244,6 +246,7 @@ function App() {
           </label>
           <Opcao rotulo="Ações fora do menu Colunas (visibleInShowHideMenu)" valor={config.acoesForaDoMenu} onChange={(v) => mudar("acoesForaDoMenu", v)} />
           <Opcao rotulo="Coluna Cliente elástica" valor={config.elastica} onChange={(v) => mudar("elastica", v)} />
+          <Opcao rotulo="Última coluna elástica (ultimaColunaElastica)" valor={config.ultimaElastica} onChange={(v) => mudar("ultimaElastica", v)} />
         </Grupo>
 
         <Grupo titulo="Extras">
@@ -335,6 +338,7 @@ function App() {
             rowClassName={config.esmaecerInativos ? (c) => (c.ativo ? "" : "opacity-50") : undefined}
             initialSorting={config.ordenacaoInicial ? [{ id: "valor", desc: true }] : undefined}
             initialPageSize={config.paginacao}
+            ultimaColunaElastica={config.ultimaElastica}
             cores={PALETAS[config.paleta]}
             layoutSalvo={config.autosave ? layoutBanco : undefined}
             onLayoutChange={config.autosave ? salvarLayout : undefined}

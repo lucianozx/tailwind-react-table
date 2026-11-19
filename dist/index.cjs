@@ -456,7 +456,8 @@ function DataTable({
   onLayoutChange,
   atrasoLayoutMs = 3e3,
   enableColumnPinning = false,
-  initialState
+  initialState,
+  ultimaColunaElastica = false
 }) {
   const infoColunas = colunasFolha(columns, LARGURA_MINIMA_COLUNA);
   const fixasPadrao = limparFixas(initialState?.columnPinning, infoColunas);
@@ -608,13 +609,16 @@ function DataTable({
   const fixasEsquerda = table.getLeftVisibleLeafColumns();
   const fixasDireita = table.getRightVisibleLeafColumns();
   const temFixas = fixasEsquerda.length > 0 || fixasDireita.length > 0;
-  const ehElastica = (c) => !!c.columnDef.meta?.elastica && !c.getIsPinned();
+  const centro = table.getCenterVisibleLeafColumns();
+  const idUltimaElastica = ultimaColunaElastica ? centro[centro.length - 1]?.id : void 0;
+  const ehElasticaPorPosicao = (c) => idUltimaElastica !== void 0 && c.id === idUltimaElastica;
+  const ehElastica = (c) => (!!c.columnDef.meta?.elastica || ehElasticaPorPosicao(c)) && !c.getIsPinned();
   const temElastica = table.getVisibleLeafColumns().some(ehElastica);
   const larguraExata = enableColumnResizing || temFixas;
   const temPreenchimento = larguraExata && !temElastica;
   const ehFixa = (c) => !!c.getIsPinned();
   const larguraDoCodigo = (c) => c.columnDef.size ?? 150;
-  const larguraDaColuna = (c) => ehFixa(c) ? larguraDoCodigo(c) : larguraExata ? c.getSize() : c.columnDef.size ?? 150;
+  const larguraDaColuna = (c) => ehFixa(c) || ehElasticaPorPosicao(c) ? larguraDoCodigo(c) : larguraExata ? c.getSize() : c.columnDef.size ?? 150;
   const deslocamento = /* @__PURE__ */ new Map();
   {
     let soma = temSelecao ? LARGURA_SELECAO : 0;

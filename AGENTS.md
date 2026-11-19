@@ -148,6 +148,13 @@ Pontos do código que não são óbvios:
 - **Coluna `elastica`**: com ela, a tabela usa `table-fixed`, as demais
   colunas ficam exatamente com o `size` e a largura mínima é a soma dos
   `size`. Sem coluna elástica, os `size` são só proporções.
+- **`ultimaColunaElastica`** (v0.5.1): a última de
+  `getCenterVisibleLeafColumns()` também é elástica (`ehElasticaPorPosicao`),
+  recalculada a cada render, então segue reordenar, ocultar e fixar. Na
+  `larguraDaColuna` ela conta com o `size` do código (como a fixa), para
+  uma coluna alargada e levada ao fim não prender a tabela larga; o
+  `columnSizing` dela fica guardado e volta quando ela sai do fim. Não
+  vai para o layout salvo.
 - O aviso do ESLint **"Compilation Skipped: Use of incompatible library"**
   no `useReactTable` é esperado (React Compiler e TanStack). Não tente
   "consertar" com `useMemo`/`useCallback`.

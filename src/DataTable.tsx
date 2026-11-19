@@ -265,6 +265,16 @@ export interface DataTableProps<TData extends RowData, TValue> {
    * muda); ids de colunas que não existem são ignorados.
    */
   initialState?: { columnPinning?: ColumnPinningState };
+  /**
+   * A última coluna visível e não fixa, na ordem da tela, fica com a sobra
+   * de largura da tabela, como uma coluna com `meta.elastica`. Ela segue a
+   * posição: se o usuário reordenar, ocultar, fixar ou soltar colunas, a
+   * nova última passa a ser a elástica, e a que saiu do fim volta para a
+   * largura dela. Enquanto é a última, não tem alça de largura e o mínimo
+   * dela é o `size` do código. Soma-se às colunas com `meta.elastica` (as
+   * elásticas dividem a sobra). Não entra no layout salvo. Padrão: `false`.
+   */
+  ultimaColunaElastica?: boolean;
 }
 
 /** Caixa de marcação com suporte ao estado "parcial" (indeterminate). */
@@ -314,6 +324,7 @@ export function DataTable<TData extends RowData, TValue>({
   atrasoLayoutMs = 3000,
   enableColumnPinning = false,
   initialState,
+  ultimaColunaElastica = false,
 }: DataTableProps<TData, TValue>) {
   // Valida o JSON salvo contra as colunas atuais (coluna removida é
   // ignorada; coluna nova fica com o padrão).
@@ -492,9 +503,16 @@ export function DataTable<TData extends RowData, TValue>({
   const fixasEsquerda = table.getLeftVisibleLeafColumns();
   const fixasDireita = table.getRightVisibleLeafColumns();
   const temFixas = fixasEsquerda.length > 0 || fixasDireita.length > 0;
+  // Com `ultimaColunaElastica`, a última do centro (visível e não fixa, na
+  // ordem da tela) também é elástica; recalculada a cada render, ela segue
+  // a reordenação, a visibilidade e a fixação. Se todas forem fixas, não há.
+  const centro = table.getCenterVisibleLeafColumns();
+  const idUltimaElastica = ultimaColunaElastica ? centro[centro.length - 1]?.id : undefined;
+  const ehElasticaPorPosicao = (c: Column<TData, unknown>) =>
+    idUltimaElastica !== undefined && c.id === idUltimaElastica;
   // Coluna fixa nunca é elástica: o `sticky` precisa da largura exata dela.
   const ehElastica = (c: Column<TData, unknown>) =>
-    !!c.columnDef.meta?.elastica && !c.getIsPinned();
+    (!!c.columnDef.meta?.elastica || ehElasticaPorPosicao(c)) && !c.getIsPinned();
   // Com coluna elástica: layout fixo (larguras exatas) e largura mínima da
   // tabela = soma dos `size` — abaixo disso, rola na horizontal.
   const temElastica = table.getVisibleLeafColumns().some(ehElastica);
@@ -510,8 +528,15 @@ export function DataTable<TData extends RowData, TValue>({
   // usa a largura que o usuário tinha dado antes de fixá-la (ao soltar,
   // ela volta para essa largura).
   const larguraDoCodigo = (c: Column<TData, unknown>) => c.columnDef.size ?? 150;
+  // A elástica por posição conta com o `size` do código (não o alargado pelo
+  // usuário): uma coluna alargada e depois levada para o fim não prende a
+  // tabela larga. Ao sair do fim, ela volta para getSize().
   const larguraDaColuna = (c: Column<TData, unknown>) =>
-    ehFixa(c) ? larguraDoCodigo(c) : larguraExata ? c.getSize() : (c.columnDef.size ?? 150);
+    ehFixa(c) || ehElasticaPorPosicao(c)
+      ? larguraDoCodigo(c)
+      : larguraExata
+        ? c.getSize()
+        : (c.columnDef.size ?? 150);
   // Deslocamento do `sticky` de cada fixa: soma das larguras do código das
   // fixas anteriores (à esquerda, depois da coluna das caixas) ou seguintes
   // (à direita). Calculado aqui, e não com getStart/getAfter do TanStack,

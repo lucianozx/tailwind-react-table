@@ -184,7 +184,17 @@ interface DataTableProps<TData extends RowData, TValue> {
     initialState?: {
         columnPinning?: ColumnPinningState;
     };
+    /**
+     * A última coluna visível e não fixa, na ordem da tela, fica com a sobra
+     * de largura da tabela, como uma coluna com `meta.elastica`. Ela segue a
+     * posição: se o usuário reordenar, ocultar, fixar ou soltar colunas, a
+     * nova última passa a ser a elástica, e a que saiu do fim volta para a
+     * largura dela. Enquanto é a última, não tem alça de largura e o mínimo
+     * dela é o `size` do código. Soma-se às colunas com `meta.elastica` (as
+     * elásticas dividem a sobra). Não entra no layout salvo. Padrão: `false`.
+     */
+    ultimaColunaElastica?: boolean;
 }
-declare function DataTable<TData extends RowData, TValue>({ columns, data, getRowId, onRowClick, rowClassName, initialSorting, initialColumnVisibility, initialPageSize, pageSizeOptions, enableGlobalFilter, enableColumnVisibility, searchPlaceholder, emptyMessage, toolbarActions, filtros, rodapeTotais, cores, className, enableRowSelection, onSelecaoChange, enableColumnResizing, enableColumnOrdering, layoutSalvo, onLayoutChange, atrasoLayoutMs, enableColumnPinning, initialState, }: DataTableProps<TData, TValue>): React.JSX.Element;
+declare function DataTable<TData extends RowData, TValue>({ columns, data, getRowId, onRowClick, rowClassName, initialSorting, initialColumnVisibility, initialPageSize, pageSizeOptions, enableGlobalFilter, enableColumnVisibility, searchPlaceholder, emptyMessage, toolbarActions, filtros, rodapeTotais, cores, className, enableRowSelection, onSelecaoChange, enableColumnResizing, enableColumnOrdering, layoutSalvo, onLayoutChange, atrasoLayoutMs, enableColumnPinning, initialState, ultimaColunaElastica, }: DataTableProps<TData, TValue>): React.JSX.Element;
 
 export { CORES_PADRAO, type CoresTabela, DataTable, type DataTableProps, type LayoutTabela, type OnLayoutChange };

@@ -332,3 +332,123 @@ test("com layout salvo diferente do código o botão fica ativo", () => {
   );
   assert.doesNotMatch(botaoRestaurar(html), /disabled=""/);
 });
+
+// ── ultimaColunaElastica: a elástica segue a posição ──
+const renderUltima = (extra = {}) =>
+  renderToStaticMarkup(
+    createElement(DataTable, {
+      columns: colunas4,
+      data: linha4,
+      enableColumnOrdering: true,
+      enableColumnResizing: true,
+      ultimaColunaElastica: true,
+      ...extra,
+    }),
+  );
+/** Trecho do <th> da coluna: a tag de abertura e o conteúdo. */
+const thDe = (html, id) => {
+  const trecho = html.split("<th").find((t) => t.includes(`data-trt-mover="${id}"`));
+  assert.ok(trecho, `coluna ${id} não encontrada`);
+  return { tag: trecho.slice(0, trecho.indexOf(">")), conteudo: trecho };
+};
+const larguraTh = (html, id) => thDe(html, id).tag.match(/(?<!-)width:(\d+)px/)?.[1];
+const temAlca = (html, id) => thDe(html, id).conteudo.includes('role="separator"');
+const temPreenchimentoTh = (html) => /<th aria-hidden="true"/.test(html);
+const larguraMinimaTabela = (html) => html.match(/<table[^>]*min-width:(\d+)px/)?.[1];
+
+test("ultimaColunaElastica: a última fica sem width, sem alça e sem coluna de sobra", () => {
+  const html = renderUltima();
+  assert.equal(larguraTh(html, "d"), undefined);
+  assert.equal(temAlca(html, "d"), false);
+  for (const id of ["a", "b", "c"]) {
+    assert.equal(larguraTh(html, id), "150");
+    assert.equal(temAlca(html, id), true);
+  }
+  assert.equal(temPreenchimentoTh(html), false);
+  assert.match(html, /table-fixed/);
+  assert.equal(larguraMinimaTabela(html), "600");
+});
+
+test("ultimaColunaElastica: reordenar muda a elástica; a anterior volta à largura dela", () => {
+  const html = renderUltima({
+    layoutSalvo: { versao: 1, ordemColunas: ["a", "b", "d", "c"], larguras: { d: 220 } },
+  });
+  assert.equal(ordemDoCabecalho(html), "a,b,d,c");
+  assert.equal(larguraTh(html, "c"), undefined);
+  assert.equal(temAlca(html, "c"), false);
+  assert.equal(larguraTh(html, "d"), "220");
+  assert.equal(temAlca(html, "d"), true);
+});
+
+test("ultimaColunaElastica: coluna alargada levada para o fim conta com o size do código", () => {
+  const html = renderUltima({
+    layoutSalvo: { versao: 1, ordemColunas: ["a", "b", "d", "c"], larguras: { c: 500 } },
+  });
+  assert.equal(larguraTh(html, "c"), undefined);
+  // 3 × 150 + 150 (size do código da c), e não 3 × 150 + 500.
+  assert.equal(larguraMinimaTabela(html), "600");
+  // Fora do fim, a c volta aos 500 que o usuário deu.
+  const html2 = renderUltima({ layoutSalvo: { versao: 1, larguras: { c: 500 } } });
+  assert.equal(larguraTh(html2, "c"), "500");
+  assert.equal(larguraMinimaTabela(html2), "950");
+});
+
+test("ultimaColunaElastica: ocultar a última passa a elástica para a penúltima", () => {
+  const html = renderUltima({ initialColumnVisibility: { d: false } });
+  assert.equal(larguraTh(html, "c"), undefined);
+  assert.equal(temAlca(html, "c"), false);
+  assert.equal(larguraMinimaTabela(html), "450");
+});
+
+test("ultimaColunaElastica: coluna fixa à direita não é elástica; a elástica é a anterior", () => {
+  const html = renderToStaticMarkup(
+    createElement(DataTable, {
+      columns: colunas4.map((c) => (c.accessorKey === "d" ? { ...c, size: 90 } : c)),
+      data: linha4,
+      enableColumnResizing: true,
+      ultimaColunaElastica: true,
+      initialState: { columnPinning: { right: ["d"] } },
+    }),
+  );
+  const thD = html.split("<th").find((t) => t.slice(0, t.indexOf(">")).includes("position:sticky"));
+  assert.match(thD.slice(0, thD.indexOf(">")), /width:90px/);
+  assert.match(thD.slice(0, thD.indexOf(">")), /right:0/);
+  const ths = html.split("<th").slice(1).map((t) => t.slice(0, t.indexOf(">")));
+  // A, B com largura; C (última do centro) sem width; D fixa com 90px.
+  assert.equal(ths.filter((t) => /(?<!-)width:/.test(t)).length, 3);
+  assert.equal(html.match(/role="separator"/g)?.length, 2);
+  assert.equal(temPreenchimentoTh(html), false);
+  assert.equal(larguraMinimaTabela(html), String(150 * 3 + 90));
+});
+
+test("ultimaColunaElastica: todas fixas, não há elástica e volta a coluna de sobra", () => {
+  const html = renderToStaticMarkup(
+    createElement(DataTable, {
+      columns: colunas4,
+      data: linha4,
+      ultimaColunaElastica: true,
+      initialState: { columnPinning: { left: ["a", "b"], right: ["c", "d"] } },
+    }),
+  );
+  assert.equal(temPreenchimentoTh(html), true);
+});
+
+test("ultimaColunaElastica desligada: igual a não passar a prop, inclusive com meta.elastica", () => {
+  for (const cols of [colunas4, colunas4.map((c) => (c.accessorKey === "b" ? { ...c, meta: { elastica: true } } : c))]) {
+    for (const extra of [{}, { enableColumnResizing: true }, { enableColumnResizing: true, enableColumnOrdering: true }]) {
+      const props = { columns: cols, data: linha4, ...extra };
+      assert.equal(
+        renderToStaticMarkup(createElement(DataTable, { ...props, ultimaColunaElastica: false })),
+        renderToStaticMarkup(createElement(DataTable, props)),
+      );
+    }
+  }
+});
+
+test("ultimaColunaElastica + meta.elastica: as duas são elásticas e dividem a sobra", () => {
+  const cols = colunas4.map((c) => (c.accessorKey === "b" ? { ...c, meta: { elastica: true } } : c));
+  const html = renderUltima({ columns: cols });
+  assert.equal(larguraTh(html, "b"), undefined);
+  assert.equal(larguraTh(html, "d"), undefined);
+  assert.equal(html.match(/role="separator"/g)?.length, 2);
+});
