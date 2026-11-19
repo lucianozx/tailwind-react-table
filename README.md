@@ -38,7 +38,8 @@ os recursos de lá serão trazidos aos poucos, escolhidos um a um.
     `initialState.columnPinning`. Desde a v0.5.0, o `initialState` fixa
     colunas mesmo sem `enableColumnPinning`: aí só o código fixa, e o menu
     não mostra os botões.
-  - **Última coluna elástica** (`ultimaColunaElastica`, v0.5.1): a última
+  - **Última coluna elástica** (`enableLastColumnElastic`, v0.5.1): a
+    última
     coluna visível e não fixa fica com a sobra de largura, e acompanha a
     posição quando o usuário reordena, oculta ou fixa colunas.
   - **Layout salvo** (`layoutSalvo` + `onLayoutChange`): a tabela entrega
@@ -194,7 +195,7 @@ valores padrão.
 | `layoutSalvo` | `LayoutTabela \| null` | — | JSON gravado antes: a tabela abre com esse layout |
 | `onLayoutChange` | `(layout, "salvar") \| (null, "delete")` | — | Grava o layout depois da espera; `"delete"` vem do botão "Formato padrão" |
 | `atrasoLayoutMs` | `number` | `3000` | Espera sem mudanças antes do `onLayoutChange` |
-| `ultimaColunaElastica` | `boolean` | `false` | A última coluna visível e não fixa fica com a sobra de largura (segue a posição) |
+| `enableLastColumnElastic` | `boolean` | `false` | A última coluna visível e não fixa fica com a sobra de largura (segue a posição) |
 
 ### Seleção, largura e ordem das colunas
 
@@ -226,7 +227,7 @@ const [selecionados, setSelecionados] = useState<Pedido[]>([]);
 - **Coluna elástica: por coluna ou por posição.**
   - `meta: { elastica: true }` prende a sobra numa coluna escolhida no
     código, onde quer que ela esteja.
-  - `ultimaColunaElastica` (v0.5.1) dá a sobra para a **última coluna
+  - `enableLastColumnElastic` (v0.5.1) dá a sobra para a **última coluna
     visível e não fixa**, na ordem da tela. Se o usuário arrastar outra
     coluna para o fim, ocultar a última ou fixar/soltar colunas, a nova
     última passa a ser a elástica, e a que saiu do fim volta para a
@@ -235,6 +236,9 @@ const [selecionados, setSelecionados] = useState<Pedido[]>([]);
     uma largura que o usuário tenha dado antes: assim a tabela não fica
     presa larga. Coluna fixa nunca é elástica; se todas forem fixas, não
     há elástica e a sobra vai para o espaço vazio.
+  - O nome `ultimaColunaElastica`, usado no primeiro commit da v0.5.1,
+    ainda funciona, mas está marcado como obsoleto: use
+    `enableLastColumnElastic`.
   - As duas se somam: com as duas, as elásticas dividem a sobra. A prop
     não entra no layout salvo (é configuração do código); a elástica é
     recalculada a partir da ordem, da visibilidade e das fixas salvas.

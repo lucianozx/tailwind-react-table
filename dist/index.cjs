@@ -457,7 +457,8 @@ function DataTable({
   atrasoLayoutMs = 3e3,
   enableColumnPinning = false,
   initialState,
-  ultimaColunaElastica = false
+  enableLastColumnElastic: lastColumnElasticProp,
+  ultimaColunaElastica
 }) {
   const infoColunas = colunasFolha(columns, LARGURA_MINIMA_COLUNA);
   const fixasPadrao = limparFixas(initialState?.columnPinning, infoColunas);
@@ -610,7 +611,8 @@ function DataTable({
   const fixasDireita = table.getRightVisibleLeafColumns();
   const temFixas = fixasEsquerda.length > 0 || fixasDireita.length > 0;
   const centro = table.getCenterVisibleLeafColumns();
-  const idUltimaElastica = ultimaColunaElastica ? centro[centro.length - 1]?.id : void 0;
+  const enableLastColumnElastic = lastColumnElasticProp ?? ultimaColunaElastica ?? false;
+  const idUltimaElastica = enableLastColumnElastic ? centro[centro.length - 1]?.id : void 0;
   const ehElasticaPorPosicao = (c) => idUltimaElastica !== void 0 && c.id === idUltimaElastica;
   const ehElastica = (c) => (!!c.columnDef.meta?.elastica || ehElasticaPorPosicao(c)) && !c.getIsPinned();
   const temElastica = table.getVisibleLeafColumns().some(ehElastica);

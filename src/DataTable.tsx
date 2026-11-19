@@ -274,6 +274,8 @@ export interface DataTableProps<TData extends RowData, TValue> {
    * dela é o `size` do código. Soma-se às colunas com `meta.elastica` (as
    * elásticas dividem a sobra). Não entra no layout salvo. Padrão: `false`.
    */
+  enableLastColumnElastic?: boolean;
+  /** @deprecated Nome da v0.5.1; use `enableLastColumnElastic`. */
   ultimaColunaElastica?: boolean;
 }
 
@@ -324,7 +326,8 @@ export function DataTable<TData extends RowData, TValue>({
   atrasoLayoutMs = 3000,
   enableColumnPinning = false,
   initialState,
-  ultimaColunaElastica = false,
+  enableLastColumnElastic: lastColumnElasticProp,
+  ultimaColunaElastica,
 }: DataTableProps<TData, TValue>) {
   // Valida o JSON salvo contra as colunas atuais (coluna removida é
   // ignorada; coluna nova fica com o padrão).
@@ -503,11 +506,12 @@ export function DataTable<TData extends RowData, TValue>({
   const fixasEsquerda = table.getLeftVisibleLeafColumns();
   const fixasDireita = table.getRightVisibleLeafColumns();
   const temFixas = fixasEsquerda.length > 0 || fixasDireita.length > 0;
-  // Com `ultimaColunaElastica`, a última do centro (visível e não fixa, na
+  // Com `enableLastColumnElastic`, a última do centro (visível e não fixa, na
   // ordem da tela) também é elástica; recalculada a cada render, ela segue
   // a reordenação, a visibilidade e a fixação. Se todas forem fixas, não há.
   const centro = table.getCenterVisibleLeafColumns();
-  const idUltimaElastica = ultimaColunaElastica ? centro[centro.length - 1]?.id : undefined;
+  const enableLastColumnElastic = lastColumnElasticProp ?? ultimaColunaElastica ?? false;
+  const idUltimaElastica = enableLastColumnElastic ? centro[centro.length - 1]?.id : undefined;
   const ehElasticaPorPosicao = (c: Column<TData, unknown>) =>
     idUltimaElastica !== undefined && c.id === idUltimaElastica;
   // Coluna fixa nunca é elástica: o `sticky` precisa da largura exata dela.

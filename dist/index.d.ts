@@ -193,8 +193,10 @@ interface DataTableProps<TData extends RowData, TValue> {
      * dela é o `size` do código. Soma-se às colunas com `meta.elastica` (as
      * elásticas dividem a sobra). Não entra no layout salvo. Padrão: `false`.
      */
+    enableLastColumnElastic?: boolean;
+    /** @deprecated Nome da v0.5.1; use `enableLastColumnElastic`. */
     ultimaColunaElastica?: boolean;
 }
-declare function DataTable<TData extends RowData, TValue>({ columns, data, getRowId, onRowClick, rowClassName, initialSorting, initialColumnVisibility, initialPageSize, pageSizeOptions, enableGlobalFilter, enableColumnVisibility, searchPlaceholder, emptyMessage, toolbarActions, filtros, rodapeTotais, cores, className, enableRowSelection, onSelecaoChange, enableColumnResizing, enableColumnOrdering, layoutSalvo, onLayoutChange, atrasoLayoutMs, enableColumnPinning, initialState, ultimaColunaElastica, }: DataTableProps<TData, TValue>): React.JSX.Element;
+declare function DataTable<TData extends RowData, TValue>({ columns, data, getRowId, onRowClick, rowClassName, initialSorting, initialColumnVisibility, initialPageSize, pageSizeOptions, enableGlobalFilter, enableColumnVisibility, searchPlaceholder, emptyMessage, toolbarActions, filtros, rodapeTotais, cores, className, enableRowSelection, onSelecaoChange, enableColumnResizing, enableColumnOrdering, layoutSalvo, onLayoutChange, atrasoLayoutMs, enableColumnPinning, initialState, enableLastColumnElastic: lastColumnElasticProp, ultimaColunaElastica, }: DataTableProps<TData, TValue>): React.JSX.Element;
 
 export { CORES_PADRAO, type CoresTabela, DataTable, type DataTableProps, type LayoutTabela, type OnLayoutChange };

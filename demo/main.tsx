@@ -91,7 +91,7 @@ interface Config {
   fixasIniciais: string;
   acoesForaDoMenu: boolean;
   elastica: boolean;
-  ultimaElastica: boolean;
+  lastColumnElastic: boolean;
   linhaClicavel: boolean;
   esmaecerInativos: boolean;
   filtroSituacao: boolean;
@@ -115,7 +115,7 @@ const CONFIG_PADRAO: Config = {
   fixasIniciais: "", // sem initialState: nenhuma coluna fixa de início
   acoesForaDoMenu: false,
   elastica: false,
-  ultimaElastica: false,
+  lastColumnElastic: false,
   linhaClicavel: true,
   esmaecerInativos: false,
   filtroSituacao: true,
@@ -234,6 +234,8 @@ function App() {
               initialState.columnPinning (fixa pelo código, com ou sem os botões)
             </span>
             <input
+              // key: o campo é não controlado; muda quando o exemplo abaixo o preenche.
+              key={config.fixasIniciais}
               defaultValue={config.fixasIniciais}
               placeholder='{ "right": ["action"] }'
               onBlur={(e) => mudar("fixasIniciais", e.target.value)}
@@ -246,7 +248,44 @@ function App() {
           </label>
           <Opcao rotulo="Ações fora do menu Colunas (visibleInShowHideMenu)" valor={config.acoesForaDoMenu} onChange={(v) => mudar("acoesForaDoMenu", v)} />
           <Opcao rotulo="Coluna Cliente elástica" valor={config.elastica} onChange={(v) => mudar("elastica", v)} />
-          <Opcao rotulo="Última coluna elástica (ultimaColunaElastica)" valor={config.ultimaElastica} onChange={(v) => mudar("ultimaElastica", v)} />
+          <Opcao rotulo="Última coluna elástica (enableLastColumnElastic)" valor={config.lastColumnElastic} onChange={(v) => mudar("lastColumnElastic", v)} />
+          <div className="ml-6 flex min-w-0 flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const nova: Config = {
+                  ...config,
+                  lastColumnElastic: true,
+                  elastica: false,
+                  enableColumnResizing: true,
+                  enableColumnOrdering: true,
+                  fixasIniciais: '{ "right": ["action"] }',
+                };
+                setConfig(nova);
+                try {
+                  localStorage.setItem(CHAVE_CONFIG, JSON.stringify(nova));
+                } catch {
+                  /* sem localStorage: segue sem lembrar */
+                }
+                setGeracao((g) => g + 1);
+              }}
+              className="self-start rounded-md border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-50"
+            >
+              Aplicar o exemplo
+            </button>
+            <pre className="max-w-full overflow-x-auto rounded-md bg-zinc-50 p-2 text-[11px] leading-snug text-zinc-600">{`<DataTable
+  enableLastColumnElastic
+  enableColumnResizing
+  enableColumnOrdering
+  initialState={{ columnPinning: {
+    right: ["action"],
+  } }}
+/>`}</pre>
+            <span className="text-[11px] text-zinc-400">
+              Ações fica fixa à direita e a última coluna solta (Cadastro) fica com a sobra. Arraste
+              outra coluna para o fim ou oculte a última para ver a elástica mudar.
+            </span>
+          </div>
         </Grupo>
 
         <Grupo titulo="Extras">
@@ -338,7 +377,7 @@ function App() {
             rowClassName={config.esmaecerInativos ? (c) => (c.ativo ? "" : "opacity-50") : undefined}
             initialSorting={config.ordenacaoInicial ? [{ id: "valor", desc: true }] : undefined}
             initialPageSize={config.paginacao}
-            ultimaColunaElastica={config.ultimaElastica}
+            enableLastColumnElastic={config.lastColumnElastic}
             cores={PALETAS[config.paleta]}
             layoutSalvo={config.autosave ? layoutBanco : undefined}
             onLayoutChange={config.autosave ? salvarLayout : undefined}
